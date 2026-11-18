@@ -1,0 +1,160 @@
+"""SQLite storage for SubHub."""
+import json
+import os
+import secrets
+import sqlite3
+import threading
+import time
+
+DB_PATH = os.environ.get("SUBHUB_DB", "/opt/subhub/data/subhub.db")
+
+_lock = threading.RLock()
+_conn = None
+
+SCHEMA = """
+create table if not exists users(
+  id integer primary key autoincrement,
+  username text unique not null,
+  pw_hash text not null,
+  is_admin integer not null default 0,
+  enabled integer not null default 1,
+  token text unique not null,
+  override text not null default '',
+  last_sub_at integer not null default 0,
+  created_at integer not null
+);
+create table if not exists sources(
+  id integer primary key autoincrement,
+  name text not null,
+  kind text not null,
+  url text not null default '',
+  content text not null default '',
+  exclude text not null default '',
+  enabled integer not null default 1,
+  proxies text not null default '[]',
+  last_fetch integer not null default 0,
+  last_error text not null default '',
+  created_at integer not null
+);
+create table if not exists node_status(
+  key text primary key,
+  source_id integer,
+  name text,
+  type text,
+  server text,
+  status text not null default 'unknown',
+  latency integer,
+  fail_count integer not null default 0,
+  last_check integer not null default 0,
+  last_change integer not null default 0,
+  history text not null default '[]'
+);
+create table if not exists settings(key text primary key, value text not null);
+create table if not exists node_names(key text primary key, name text not null);
+create table if not exists node_order(key text primary key, pos integer not null);
+create table if not exists events(
+  id integer primary key autoincrement,
+  ts integer not null,
+  level text not null,
+  message text not null
+);
+"""
+
+DEFAULT_SETTINGS = {
+    "check_interval": "300",
+    "fail_threshold": "3",
+    "test_url": "https://www.gstatic.com/generate_204",
+    "test_timeout": "5000",
+    "source_refresh": "21600",
+    "notify_recovery": "1",
+    "hide_offline": "0",
+    "smtp_host": "",
+    "smtp_port": "465",
+    "smtp_security": "ssl",
+    "smtp_user": "",
+    "smtp_pass": "",
+    "smtp_from": "",
+    "alert_to": "",
+}
+
+
+def conn():
+    global _conn
+    if _conn is None:
+        os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+        _conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+        _conn.row_factory = sqlite3.Row
+        _conn.execute("pragma journal_mode=wal")
+        _conn.executescript(SCHEMA)
+        _conn.commit()
+        try:
+            os.chmod(DB_PATH, 0o600)
+        except OSError:
+            pass
+    return _conn
+
+
+def q(sql, args=()):
+    with _lock:
+        return [dict(r) for r in conn().execute(sql, args).fetchall()]
+
+
+def one(sql, args=()):
+    rows = q(sql, args)
+    return rows[0] if rows else None
+
+
+def x(sql, args=()):
+    with _lock:
+        c = conn()
+        cur = c.execute(sql, args)
+        c.commit()
+        return cur.lastrowid
+
+
+def init():
+    conn()
+    cols = {r["name"] for r in q("pragma table_info(sources)")}
+    if "chain" not in cols:
+        x("alter table sources add column chain integer not null default 0")
+    if "exclusive" not in cols:
+        x("alter table sources add column exclusive integer not null default 0")
+    for k, v in DEFAULT_SETTINGS.items():
+        x("insert or ignore into settings(key,value) values(?,?)", (k, v))
+    x("insert or ignore into settings(key,value) values('secret_key',?)", (secrets.token_urlsafe(48),))
+    x("insert or ignore into settings(key,value) values('mihomo_secret',?)", (secrets.token_urlsafe(24),))
+
+
+def get_setting(key, default=None):
+    r = one("select value from settings where key=?", (key,))
+    if r is None:
+        return DEFAULT_SETTINGS.get(key, default)
+    return r["value"]
+
+
+def get_int(key, default=0):
+    try:
+        return int(get_setting(key, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def set_setting(key, value):
+    x("insert into settings(key,value) values(?,?) on conflict(key) do update set value=excluded.value",
+      (key, str(value)))
+
+
+def log_event(level, message):
+    x("insert into events(ts,level,message) values(?,?,?)", (int(time.time()), level, message))
+    x("delete from events where id <= (select max(id) from events) - 500")
+
+
+def new_token():
+    return secrets.token_urlsafe(24)
+
+
+def loads(s, default):
+    try:
+        return json.loads(s)
+    except (TypeError, ValueError):
+        return default

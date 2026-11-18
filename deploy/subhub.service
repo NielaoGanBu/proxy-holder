@@ -1,0 +1,21 @@
+[Unit]
+Description=SubHub subscription hub
+After=network-online.target subhub-mihomo.service
+Wants=network-online.target subhub-mihomo.service
+
+[Service]
+User=subhub
+Group=subhub
+WorkingDirectory=/opt/subhub/app
+Environment=SUBHUB_DB=/opt/subhub/data/subhub.db
+Environment=TZ=Asia/Shanghai
+ExecStart=/opt/subhub/venv/bin/uvicorn main:app --host 127.0.0.1 --port 8100 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/subhub/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

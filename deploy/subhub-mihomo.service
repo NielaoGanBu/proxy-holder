@@ -1,0 +1,18 @@
+[Unit]
+Description=SubHub mihomo latency checker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=subhub
+Group=subhub
+ExecStart=/usr/local/bin/mihomo -d /opt/subhub/data/mihomo -f /opt/subhub/data/mihomo/config.yaml
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/subhub/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

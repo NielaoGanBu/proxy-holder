@@ -1,0 +1,504 @@
+"use strict";
+// ---------- helpers ----------
+const $ = (s, el = document) => el.querySelector(s);
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className = v;
+    else if (k === "html") el.innerHTML = v; // only used with static strings
+    else if (k === "value") el.value = v;
+    else if (k === "checked") el.checked = !!v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return el;
+}
+async function api(path, opts = {}) {
+  const init = { method: opts.method || "GET", headers: {}, credentials: "same-origin" };
+  if (opts.body !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(opts.body); }
+  const r = await fetch(path, init);
+  let data = null;
+  try { data = await r.json(); } catch { /* empty */ }
+  if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error("请先登录"); }
+  if (!r.ok) throw new Error((data && data.detail) || `请求失败（${r.status}）`);
+  return data;
+}
+let toastTimer;
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+}
+const fmtTime = (ts) => ts ? new Date(ts * 1000).toLocaleString("zh-CN", { hour12: false }) : "—";
+function ago(ts) {
+  if (!ts) return "从未";
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return "刚刚";
+  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
+  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
+  return `${Math.floor(s / 86400)} 天前`;
+}
+const STATUS = { up: "在线", warn: "不稳定", down: "离线", unknown: "待检测" };
+const latClass = (ms) => !ms ? "" : ms < 300 ? "lat-good" : ms < 800 ? "lat-mid" : "lat-bad";
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast("已复制"); }
+  catch { toast("复制失败，请手动选择复制"); }
+}
+function busy(btn, fn) {
+  return async (...a) => {
+    btn.disabled = true;
+    try { await fn(...a); } catch (e) { toast(e.message); } finally { btn.disabled = false; }
+  };
+}
+function modal(title, body, onOk, okText = "保存") {
+  const close = () => bg.remove();
+  const ok = h("button", { class: "btn primary" }, okText);
+  ok.addEventListener("click", busy(ok, async () => { if ((await onOk()) !== false) close(); }));
+  // close on a backdrop click only when the press also started on the backdrop (not a drag out of the dialog)
+  let downOnBg = false;
+  const bg = h("div", { class: "modal-bg", onmousedown: (e) => { downOnBg = e.target === bg; },
+    onclick: (e) => { if (e.target === bg && downOnBg) close(); } },
+    h("div", { class: "modal" }, h("h2", null, title), body,
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: close }, "取消"), ok)));
+  document.body.append(bg);
+  const first = bg.querySelector("input,textarea,select"); if (first) first.focus();
+}
+function spark(hist) {
+  const w = 96, hgt = 22, n = hist.length;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "spark"); svg.setAttribute("width", w); svg.setAttribute("height", hgt);
+  svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
+  if (!n) return svg;
+  const max = Math.max(300, ...hist);
+  const bw = w / 30;
+  hist.forEach((v, i) => {
+    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    const x = w - (n - i) * bw;
+    const bh = v ? Math.max(3, (v / max) * (hgt - 2)) : hgt;
+    r.setAttribute("x", x + 0.5); r.setAttribute("width", Math.max(1, bw - 1));
+    r.setAttribute("y", hgt - bh); r.setAttribute("height", bh); r.setAttribute("rx", 1);
+    r.setAttribute("fill", v ? (v < 300 ? "var(--ok)" : v < 800 ? "var(--warn)" : "var(--bad)") : "var(--bad)");
+    r.setAttribute("opacity", v ? "0.75" : "0.35");
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "title");
+    t.textContent = v ? `${v} ms` : "失败"; r.append(t);
+    svg.append(r);
+  });
+  return svg;
+}
+
+// ---------- state & routing ----------
+let me = null, refreshTimer = null;
+const ROUTES = [
+  { id: "nodes", name: "节点状态", render: viewNodes },
+  { id: "sub", name: "我的订阅", render: viewSub },
+  { id: "rules", name: "分流规则", render: viewRules },
+  { id: "sources", name: "节点来源", render: viewSources, admin: true },
+  { id: "users", name: "用户管理", render: viewUsers, admin: true },
+  { id: "settings", name: "系统设置", render: viewSettings, admin: true },
+  { id: "events", name: "事件日志", render: viewEvents, admin: true },
+];
+function showLogin() {
+  me = null; clearInterval(refreshTimer);
+  $("#app").classList.add("hidden"); $("#login").classList.remove("hidden");
+}
+async function boot() {
+  try { me = await api("/api/me"); } catch { return showLogin(); }
+  $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+  $("#who").textContent = me.username + (me.is_admin ? "（管理员）" : "");
+  route();
+}
+function route() {
+  clearInterval(refreshTimer);
+  const allowed = ROUTES.filter((r) => !r.admin || me.is_admin);
+  const id = location.hash.slice(1) || "nodes";
+  const r = allowed.find((x) => x.id === id) || allowed[0];
+  const nav = $("#nav"); nav.replaceChildren(...allowed.map((x) => h("a", { href: "#" + x.id, class: x === r ? "active" : "" }, x.name)));
+  const view = $("#view"); view.replaceChildren(h("p", { class: "muted" }, "加载中…"));
+  r.render(view).catch((e) => view.replaceChildren(h("p", { class: "err" }, e.message)));
+}
+window.addEventListener("hashchange", () => me && route());
+$("#login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  $("#login-err").textContent = "";
+  try {
+    await api("/api/login", { method: "POST", body: { username: f.get("username"), password: f.get("password") } });
+    e.target.reset(); boot();
+  } catch (err) { $("#login-err").textContent = err.message; }
+});
+$("#logout").addEventListener("click", async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); showLogin(); });
+
+// ---------- views ----------
+async function viewNodes(view) {
+  let filter = { q: "", src: "", st: "" };
+  const statsEl = h("div", { class: "stats" });
+  const body = h("tbody");
+  const srcSel = h("select", { onchange: (e) => { filter.src = e.target.value; draw(); } });
+  const stSel = h("select", { onchange: (e) => { filter.st = e.target.value; draw(); } },
+    h("option", { value: "" }, "全部状态"), ...Object.entries(STATUS).map(([k, v]) => h("option", { value: k }, v)));
+  const search = h("input", { placeholder: "搜索节点名称", oninput: (e) => { filter.q = e.target.value.trim().toLowerCase(); draw(); } });
+  const meta = h("p", { class: "muted" });
+  const checkBtn = me.is_admin ? h("button", { class: "btn" }, "立即检测") : null;
+  const orderBtn = me.is_admin ? h("button", { class: "btn", onclick: () => orderNodes() }, "调整顺序") : null;
+  let data = { nodes: [] };
+  if (checkBtn) checkBtn.addEventListener("click", busy(checkBtn, async () => {
+    await api("/api/check", { method: "POST" }); toast("已开始检测，稍后自动刷新"); setTimeout(load, 8000);
+  }));
+  view.replaceChildren(
+    h("div", { class: "head" }, h("div", null, h("h1", null, "节点状态"), meta), h("div", { class: "row" }, orderBtn, checkBtn)),
+    statsEl,
+    h("div", { class: "card" },
+      h("div", { class: "row", style: "margin-bottom:12px" }, h("div", { style: "flex:1;min-width:180px" }, search),
+        h("div", { style: "width:160px" }, srcSel), h("div", { style: "width:130px" }, stSel)),
+      h("div", { class: "table-wrap" }, h("table", null,
+        h("thead", null, h("tr", null, h("th", null, "状态"), h("th", null, "节点"), h("th", { class: "hide-sm" }, "来源"),
+          h("th", { class: "hide-sm" }, "协议"), h("th", null, "延迟"), h("th", { class: "hide-sm" }, "最近 30 次"), h("th", { class: "hide-sm" }, "状态持续"))),
+        body))));
+  function draw() {
+    const ns = data.nodes.filter((n) => (!filter.q || n.name.toLowerCase().includes(filter.q))
+      && (!filter.src || n.source === filter.src) && (!filter.st || n.status === filter.st));
+    if (!data.nodes.length) {
+      body.replaceChildren(h("tr", null, h("td", { colspan: 7, class: "empty" },
+        me.is_admin ? "还没有节点，去「节点来源」添加订阅或节点链接" : "暂无节点")));
+      return;
+    }
+    body.replaceChildren(...ns.map((n) => h("tr", null,
+      h("td", { class: `s-${n.status}`, style: "white-space:nowrap" }, h("span", { class: "dot" }), STATUS[n.status] || n.status),
+      h("td", null, h("div", { class: "name-row" }, h("span", { class: "name" }, n.name),
+          me.is_admin ? h("button", { class: "icon-btn", title: "重命名", "aria-label": "重命名", onclick: () => renameNode(n) }, "✎") : null),
+        n.renamed ? h("div", { class: "muted", style: "font-size:12px" }, "原名：", n.orig) : null,
+        n.server ? h("div", { class: "muted", style: "font-size:12px" }, n.server) : null),
+      h("td", { class: "hide-sm" }, h("span", { class: "tag" }, n.source)),
+      h("td", { class: "hide-sm" }, n.type),
+      h("td", { class: "num " + latClass(n.latency) }, n.latency ? `${n.latency} ms` : "—"),
+      h("td", { class: "hide-sm" }, spark(n.history)),
+      h("td", { class: "num muted hide-sm", title: fmtTime(n.last_change) }, n.last_change ? ago(n.last_change).replace("前", "") : "—"))));
+  }
+  function orderNodes() {
+    const items = data.nodes.map((n) => ({ key: n.key, name: n.name, source: n.source }));
+    const list = h("ol", { class: "sort-list" });
+    let dragIdx = null;
+    const move = (from, to) => {
+      if (to < 0 || to >= items.length || from === to) return;
+      const [it] = items.splice(from, 1); items.splice(to, 0, it); draw();
+    };
+    function draw() {
+      list.replaceChildren(...items.map((it, i) => {
+        const li = h("li", { class: "sort-item", draggable: "true" },
+          h("span", { class: "grip", "aria-hidden": "true" }, "⠿"),
+          h("span", { class: "sort-name" }, it.name),
+          h("span", { class: "tag hide-sm" }, it.source),
+          h("button", { class: "icon-btn text", type: "button", title: "移到最前", disabled: i === 0, onclick: () => move(i, 0) }, "置顶"),
+          h("button", { class: "icon-btn", type: "button", title: "上移", "aria-label": "上移", disabled: i === 0, onclick: () => move(i, i - 1) }, "↑"),
+          h("button", { class: "icon-btn", type: "button", title: "下移", "aria-label": "下移", disabled: i === items.length - 1, onclick: () => move(i, i + 1) }, "↓"));
+        li.addEventListener("dragstart", (e) => { dragIdx = i; li.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); });
+        li.addEventListener("dragend", () => li.classList.remove("dragging"));
+        li.addEventListener("dragover", (e) => { e.preventDefault(); li.classList.add("over"); });
+        li.addEventListener("dragleave", () => li.classList.remove("over"));
+        li.addEventListener("drop", (e) => { e.preventDefault(); li.classList.remove("over"); if (dragIdx !== null) move(dragIdx, i); dragIdx = null; });
+        return li;
+      }));
+    }
+    draw();
+    const reset = h("button", { class: "btn ghost sm", type: "button" }, "恢复默认顺序");
+    reset.addEventListener("click", busy(reset, async () => {
+      if (!confirm("恢复为按节点来源排列的默认顺序？")) return;
+      await api("/api/nodes/order", { method: "POST", body: { keys: [] } });
+      const bg = reset.closest(".modal-bg"); if (bg) bg.remove();
+      toast("已恢复默认顺序"); await load();
+    }));
+    modal("调整节点顺序", h("div", null,
+      h("p", { class: "hint", style: "margin:0 0 10px" }, "拖动或用箭头调整。订阅里的节点列表和各代理组都按这个顺序排列；以后新导入的节点会排在最后。"),
+      list, h("div", { style: "margin-top:10px" }, reset)), async () => {
+      await api("/api/nodes/order", { method: "POST", body: { keys: items.map((x) => x.key) } });
+      toast("顺序已保存，客户端更新订阅后生效"); await load();
+    });
+  }
+  function renameNode(n) {
+    const input = h("input", { value: n.renamed ? n.name : "", placeholder: n.orig, maxlength: 64 });
+    const f = h("div", { style: "display:grid;gap:8px" },
+      h("label", null, "新名称", input),
+      h("p", { class: "hint", style: "margin:0" }, "原名：", n.orig, "。留空保存即恢复原名。订阅更新后所有设备都会显示新名称，检测历史保留。"));
+    modal("重命名节点", f, async () => {
+      const r = await api("/api/nodes/rename", { method: "POST", body: { key: n.key, name: input.value } });
+      toast(input.value.trim() ? `已改名为「${r.name}」` : "已恢复原名"); await load();
+    });
+  }
+  async function load() {
+    data = await api("/api/nodes");
+    const ns = data.nodes, up = ns.filter((n) => n.status === "up");
+    const avg = up.length ? Math.round(up.reduce((a, n) => a + (n.latency || 0), 0) / up.length) : 0;
+    statsEl.replaceChildren(
+      h("div", { class: "stat" }, h("div", { class: "k" }, "节点总数"), h("div", { class: "v" }, ns.length)),
+      h("div", { class: "stat" }, h("div", { class: "k" }, "在线"), h("div", { class: "v ok" }, up.length)),
+      h("div", { class: "stat" }, h("div", { class: "k" }, "离线 / 不稳定"), h("div", { class: "v bad" }, ns.filter((n) => n.status === "down" || n.status === "warn").length)),
+      h("div", { class: "stat" }, h("div", { class: "k" }, "平均延迟"), h("div", { class: "v" }, avg ? `${avg} ms` : "—")));
+    const srcs = [...new Set(ns.map((n) => n.source))];
+    const cur = srcSel.value;
+    srcSel.replaceChildren(h("option", { value: "" }, "全部来源"), ...srcs.map((s) => h("option", { value: s }, s)));
+    srcSel.value = srcs.includes(cur) ? cur : "";
+    meta.textContent = (data.running ? "正在检测… " : "") +
+      `上次检测：${ago(data.last_round)}，每 ${Math.round(data.interval / 60)} 分钟检测一次。延迟为服务器到节点的测速结果。`;
+    if (data.mihomo_error && me.is_admin) meta.append(h("span", { class: "err" }, ` 测速内核错误：${data.mihomo_error}`));
+    draw();
+  }
+  await load();
+  refreshTimer = setInterval(() => load().catch(() => {}), 30000);
+}
+
+async function viewSub(view) {
+  const info = await api("/api/me");
+  const urlInput = h("input", { readonly: true, value: info.sub_url, onfocus: (e) => e.target.select() });
+  const reset = h("button", { class: "btn danger" }, "重置链接");
+  reset.addEventListener("click", busy(reset, async () => {
+    if (!confirm("重置后旧链接立即失效，所有设备需要重新导入新链接。确定？")) return;
+    const r = await api("/api/me/token", { method: "POST" }); urlInput.value = r.sub_url; toast("已重置");
+  }));
+  const pwForm = h("form", { class: "grid3" },
+    h("label", null, "原密码", h("input", { name: "old", type: "password", autocomplete: "current-password", required: true })),
+    h("label", null, "新密码（至少 8 位）", h("input", { name: "new", type: "password", autocomplete: "new-password", required: true, minlength: 8 })),
+    h("label", null, "再输入一次", h("input", { name: "new2", type: "password", autocomplete: "new-password", required: true })),
+    h("div", null, h("button", { class: "btn primary", type: "submit" }, "修改密码")));
+  pwForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(pwForm);
+    if (f.get("new") !== f.get("new2")) return toast("两次输入的新密码不一致");
+    try { await api("/api/me/password", { method: "POST", body: { old: f.get("old"), new: f.get("new") } }); pwForm.reset(); toast("密码已修改"); }
+    catch (err) { toast(err.message); }
+  });
+  view.replaceChildren(
+    h("div", { class: "head" }, h("div", null, h("h1", null, "我的订阅"),
+      h("p", { class: "muted" }, "所有节点和你的分流规则都在这一条链接里，在每台设备上导入一次即可。"))),
+    h("div", { class: "card" }, h("h2", null, "订阅链接"),
+      h("div", { class: "sub-url" }, urlInput, h("button", { class: "btn primary", onclick: () => copy(urlInput.value) }, "复制"), reset),
+      h("p", { class: "hint" }, "这个链接等同于你的账号凭证，不要分享给别人。上次被客户端拉取：", ago(info.last_sub_at))),
+    h("div", { class: "card" }, h("h2", null, "怎么用"),
+      h("ol", { style: "margin:0;padding-left:20px" },
+        h("li", null, "FlClash / Clash Verge / Mihomo Party：在「配置」或「订阅」里添加，粘贴上面的链接。"),
+        h("li", null, "在「分流规则」页面修改规则并保存后，客户端更新一次订阅即可生效（默认 12 小时自动更新）。"),
+        h("li", null, "规则集文件由客户端自动下载，不需要在每台设备上单独设置。"))),
+    h("div", { class: "card" }, h("h2", null, "修改登录密码"), pwForm));
+}
+
+async function viewRules(view) {
+  const data = await api("/api/me/override");
+  const ta = h("textarea", { class: "code", spellcheck: "false", value: data.override });
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") { e.preventDefault(); ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end"); }
+    if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); save.click(); }
+  });
+  const out = h("div");
+  function showResult(r) {
+    const kids = [];
+    if (r.error) kids.push(h("div", { class: "warns" }, r.error));
+    else if (r.warnings && r.warnings.length) kids.push(h("ul", { class: "warns" }, r.warnings.map((w) => h("li", null, w))));
+    else kids.push(h("div", { class: "ok-box" }, "检查通过，没有发现问题。"));
+    if (r.preview) kids.push(h("details", null, h("summary", { style: "cursor:pointer;margin-top:12px" }, "查看最终生成的配置"), h("pre", { class: "preview" }, r.preview)));
+    out.replaceChildren(...kids);
+  }
+  const check = h("button", { class: "btn" }, "检查并预览");
+  check.addEventListener("click", busy(check, async () => showResult(await api("/api/me/override/check", { method: "POST", body: { override: ta.value } }))));
+  const save = h("button", { class: "btn primary" }, "保存");
+  save.addEventListener("click", busy(save, async () => {
+    const r = await api("/api/me/override", { method: "PUT", body: { override: ta.value } });
+    showResult({ warnings: r.warnings }); toast("已保存，客户端更新订阅后生效");
+  }));
+  const reset = h("button", { class: "btn ghost" }, "恢复默认");
+  reset.addEventListener("click", busy(reset, async () => {
+    if (!confirm("用默认规则替换编辑器里的内容？（点保存后才生效）")) return;
+    ta.value = (await api("/api/override/default")).override;
+  }));
+  const insert = (text) => { ta.focus(); ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, "end"); };
+  const help = h("div", { class: "card help" },
+    h("h3", null, "可用的代理组（点击插入）"),
+    h("div", { class: "chips" }, data.groups.map((g) => h("button", { class: "chip", onclick: () => insert(g) }, g)), ["DIRECT", "REJECT"].map((g) => h("button", { class: "chip", onclick: () => insert(g) }, g))),
+    h("h3", null, "常用写法"),
+    h("ul", null,
+      h("li", null, h("code", null, "DOMAIN-SUFFIX,example.com,DIRECT"), " 域名及子域名"),
+      h("li", null, h("code", null, "DOMAIN-KEYWORD,google,节点选择"), " 包含关键字"),
+      h("li", null, h("code", null, "IP-CIDR,1.2.3.0/24,DIRECT,no-resolve")),
+      h("li", null, h("code", null, "RULE-SET,名称,节点选择"), " 引用规则集"),
+      h("li", null, h("code", null, "PROCESS-NAME,WeChat,DIRECT"), " 按程序（电脑端）")),
+    h("h3", null, "合并方式"),
+    h("ul", null,
+      h("li", null, h("code", null, "prepend-rules"), " 插到最前，优先级最高"),
+      h("li", null, h("code", null, "rules"), " 整体替换规则列表"),
+      h("li", null, h("code", null, "rule-providers"), " 与默认规则集合并"),
+      h("li", null, h("code", null, "append-proxy-groups"), " 新增代理组"),
+      h("li", null, h("code", null, "keep-proxy-groups"), " 只保留列出的代理组")),
+    h("p", { class: "hint" }, "规则从上往下匹配，命中第一条就停止。保存后客户端更新订阅即可生效。"));
+  view.replaceChildren(
+    h("div", { class: "head" }, h("div", null, h("h1", null, "分流规则"),
+      h("p", { class: "muted" }, data.is_default ? "你正在使用默认规则。修改并保存后就是你自己的规则，只影响你的订阅。" : "这是你自己的规则，只影响你的订阅。")),
+      h("div", { class: "row" }, reset, check, save)),
+    h("div", { class: "editor-layout" }, h("div", { class: "card", style: "padding:12px" }, ta, out), help));
+}
+
+async function viewSources(view) {
+  const list = await api("/api/sources");
+  function form(s = {}) {
+    const kind = h("select", { name: "kind" }, h("option", { value: "sub" }, "订阅链接（机场 / S-UI 等）"), h("option", { value: "links" }, "节点分享链接（每行一个）"));
+    kind.value = s.kind || "sub";
+    const url = h("label", null, "订阅地址", h("input", { name: "url", value: s.url || "", placeholder: "https://..." }));
+    const content = h("label", null, "节点链接", h("textarea", { name: "content", class: "code", style: "min-height:140px", value: s.content || "", placeholder: "每行一个分享链接：anytls://… vless://… hysteria2://…\n也可以粘贴 Clash 格式：proxies: [...]" }));
+    const sync = () => { url.classList.toggle("hidden", kind.value !== "sub"); content.classList.toggle("hidden", kind.value === "sub"); };
+    kind.addEventListener("change", sync); sync();
+    const el = h("div", { style: "display:grid;gap:12px" },
+      h("label", null, "名称（也会作为订阅里的分组名）", h("input", { name: "name", value: s.name || "", placeholder: "例如：机场A" })),
+      h("label", null, "类型", kind), url, content,
+      h("label", null, "排除节点（正则，匹配名称的节点会被忽略）", h("input", { name: "exclude", value: s.exclude ?? "剩余|到期|过期|官网|流量|重置|Expire|Traffic", placeholder: "可留空" })),
+      h("label", { class: "check" }, h("input", { name: "chain", type: "checkbox", checked: !!s.chain }),
+        "经「✈️ 前置中转」连接（链式代理：先连其它节点，再由它连到这里的节点，适合住宅 IP / 落地节点）"),
+      h("label", { class: "check" }, h("input", { name: "exclusive", type: "checkbox", checked: !!s.exclusive }),
+        "专用节点：不参与「自动选择」「故障转移」，只在规则指定或手动选择时使用"));
+    el.read = () => ({ name: $("[name=name]", el).value, kind: kind.value, url: $("[name=url]", el).value, content: $("[name=content]", el).value,
+      exclude: $("[name=exclude]", el).value, chain: $("[name=chain]", el).checked, exclusive: $("[name=exclusive]", el).checked });
+    return el;
+  }
+  const add = h("button", { class: "btn primary" }, "添加来源");
+  add.addEventListener("click", () => { const f = form(); modal("添加节点来源", f, async () => {
+    const r = await api("/api/sources", { method: "POST", body: f.read() });
+    toast(r.fetch_error ? `已添加，但拉取失败：${r.fetch_error}` : `已添加，解析到 ${r.count} 个节点`); route();
+  }, "添加"); });
+  const rows = list.map((s) => {
+    const refresh = h("button", { class: "btn sm" }, "更新");
+    refresh.addEventListener("click", busy(refresh, async () => {
+      const r = await api(`/api/sources/${s.id}/refresh`, { method: "POST" });
+      toast(r.fetch_error ? `更新失败：${r.fetch_error}` : `已更新，${r.count} 个节点`); route();
+    }));
+    const edit = h("button", { class: "btn sm", onclick: () => { const f = form(s); modal("编辑节点来源", f, async () => {
+      await api(`/api/sources/${s.id}`, { method: "PUT", body: f.read() }); toast("已保存"); route(); }); } }, "编辑");
+    const tog = h("button", { class: "btn sm" }, s.enabled ? "停用" : "启用");
+    tog.addEventListener("click", busy(tog, async () => { await api(`/api/sources/${s.id}`, { method: "PUT", body: { enabled: !s.enabled } }); route(); }));
+    const del = h("button", { class: "btn sm danger" }, "删除");
+    del.addEventListener("click", busy(del, async () => {
+      if (!confirm(`删除来源「${s.name}」？它的节点会从所有人的订阅中移除。`)) return;
+      await api(`/api/sources/${s.id}`, { method: "DELETE" }); toast("已删除"); route();
+    }));
+    return h("tr", null,
+      h("td", null, h("div", { class: "name" }, s.name), h("div", { class: "muted", style: "font-size:12px;word-break:break-all" },
+        s.kind === "sub" ? s.url.replace(/([?&](token|key|uuid|password)=)[^&]+/gi, "$1***") : "手动添加的节点链接"),
+        (s.chain || s.exclusive) ? h("div", { class: "row", style: "margin-top:4px;gap:4px" },
+          s.chain ? h("span", { class: "tag" }, "经前置中转") : null, s.exclusive ? h("span", { class: "tag" }, "专用") : null) : null),
+      h("td", null, s.enabled ? h("span", { class: "s-up" }, h("span", { class: "dot" }), "启用") : h("span", { class: "s-unknown" }, h("span", { class: "dot" }), "停用")),
+      h("td", { class: "num" }, s.count),
+      h("td", { class: "hide-sm" }, ago(s.last_fetch), s.last_error ? h("div", { class: "err", style: "font-size:12px" }, s.last_error) : null),
+      h("td", null, h("div", { class: "row" }, refresh, edit, tog, del)));
+  });
+  view.replaceChildren(
+    h("div", { class: "head" }, h("div", null, h("h1", null, "节点来源"),
+      h("p", { class: "muted" }, "订阅链接每 6 小时自动更新一次（可在系统设置里修改），所有用户共用这些节点。")), add),
+    h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", null,
+      h("thead", null, h("tr", null, h("th", null, "名称"), h("th", null, "状态"), h("th", null, "节点数"), h("th", { class: "hide-sm" }, "上次更新"), h("th", null, "操作"))),
+      h("tbody", null, rows.length ? rows : h("tr", null, h("td", { colspan: 5, class: "empty" }, "还没有节点来源")))))));
+}
+
+async function viewUsers(view) {
+  const list = await api("/api/users");
+  const add = h("button", { class: "btn primary" }, "添加用户");
+  add.addEventListener("click", () => {
+    const f = h("div", { style: "display:grid;gap:12px" },
+      h("label", null, "用户名", h("input", { name: "username", autocomplete: "off" })),
+      h("label", null, "初始密码（至少 8 位，告诉对方后让其自行修改）", h("input", { name: "password", type: "password", autocomplete: "new-password" })),
+      h("label", { class: "check" }, h("input", { name: "is_admin", type: "checkbox" }), "管理员（可以管理节点、用户和设置）"));
+    modal("添加用户", f, async () => {
+      await api("/api/users", { method: "POST", body: { username: $("[name=username]", f).value, password: $("[name=password]", f).value, is_admin: $("[name=is_admin]", f).checked } });
+      toast("已添加"); route();
+    }, "添加");
+  });
+  const rows = list.map((u) => {
+    const act = (label, body, confirmText, cls = "btn sm") => {
+      const b = h("button", { class: cls }, label);
+      b.addEventListener("click", busy(b, async () => {
+        if (confirmText && !confirm(confirmText)) return;
+        await api(`/api/users/${u.id}`, { method: "PUT", body }); toast("已完成"); route();
+      }));
+      return b;
+    };
+    const pw = h("button", { class: "btn sm", onclick: () => {
+      const f = h("label", null, "新密码（至少 8 位）", h("input", { type: "password", autocomplete: "new-password" }));
+      modal(`重置 ${u.username} 的密码`, f, async () => { await api(`/api/users/${u.id}`, { method: "PUT", body: { password: $("input", f).value } }); toast("密码已重置"); });
+    } }, "重置密码");
+    const del = h("button", { class: "btn sm danger" }, "删除");
+    del.addEventListener("click", busy(del, async () => {
+      if (!confirm(`删除用户 ${u.username}？其订阅链接会立即失效。`)) return;
+      await api(`/api/users/${u.id}`, { method: "DELETE" }); toast("已删除"); route();
+    }));
+    const self = u.id === me.id;
+    return h("tr", null,
+      h("td", null, h("div", { class: "name" }, u.username, u.is_admin ? h("span", { class: "tag", style: "margin-left:6px" }, "管理员") : null),
+        h("div", { class: "muted", style: "font-size:12px" }, u.custom_rules ? "自定义规则" : "默认规则")),
+      h("td", null, u.enabled ? h("span", { class: "s-up" }, h("span", { class: "dot" }), "正常") : h("span", { class: "s-down" }, h("span", { class: "dot" }), "已停用")),
+      h("td", { class: "hide-sm muted" }, ago(u.last_sub_at)),
+      h("td", null, h("div", { class: "row" },
+        h("button", { class: "btn sm", onclick: () => copy(u.sub_url) }, "复制订阅"), pw,
+        self ? null : act(u.enabled ? "停用" : "启用", { enabled: !u.enabled }),
+        self ? null : act(u.is_admin ? "取消管理员" : "设为管理员", { is_admin: !u.is_admin }),
+        act("重置链接", { reset_token: true }, `重置 ${u.username} 的订阅链接？旧链接会立即失效。`),
+        u.custom_rules ? act("清空规则", { reset_rules: true }, `把 ${u.username} 的规则恢复为默认？`) : null,
+        self ? null : del)));
+  });
+  view.replaceChildren(
+    h("div", { class: "head" }, h("div", null, h("h1", null, "用户管理"), h("p", { class: "muted" }, "每个用户有自己的登录账号、分流规则和订阅链接，节点由管理员统一维护。")), add),
+    h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", null,
+      h("thead", null, h("tr", null, h("th", null, "用户"), h("th", null, "状态"), h("th", { class: "hide-sm" }, "上次拉取订阅"), h("th", null, "操作"))),
+      h("tbody", null, rows)))));
+}
+
+async function viewSettings(view) {
+  const s = await api("/api/settings");
+  const inp = (key, label, attrs = {}) => h("label", null, label, h("input", { name: key, value: s[key] ?? "", ...attrs }));
+  const chk = (key, label) => h("label", { class: "check" }, h("input", { name: key, type: "checkbox", checked: s[key] === "1" }), label);
+  const sec = h("select", { name: "smtp_security" }, h("option", { value: "ssl" }, "SSL（通常端口 465）"), h("option", { value: "starttls" }, "STARTTLS（通常端口 587）"), h("option", { value: "none" }, "不加密"));
+  sec.value = s.smtp_security || "ssl";
+  const defTa = h("textarea", { name: "default_override", class: "code", spellcheck: "false", style: "min-height:260px", value: s.default_override });
+  const form = h("form", null,
+    h("div", { class: "card" }, h("h2", null, "检测"),
+      h("div", { class: "grid3" },
+        h("label", null, "检测间隔（分钟）", h("input", { name: "check_interval_min", type: "number", min: 1, value: Math.round(s.check_interval / 60) })),
+        inp("fail_threshold", "连续失败几次判定离线", { type: "number", min: 1 }),
+        inp("test_timeout", "单次超时（毫秒）", { type: "number", min: 1000, step: 500 }),
+        h("div", { class: "span2" }, inp("test_url", "测速地址")),
+        h("label", null, "订阅自动更新间隔（小时）", h("input", { name: "source_refresh_h", type: "number", min: 1, value: Math.round(s.source_refresh / 3600) }))),
+      h("div", { class: "row", style: "margin-top:12px;gap:20px" }, chk("notify_recovery", "节点恢复时也发邮件"), chk("hide_offline", "订阅中隐藏已离线的节点"))),
+    h("div", { class: "card" }, h("h2", null, "邮件提醒"),
+      h("div", { class: "grid3" },
+        inp("smtp_host", "SMTP 服务器", { placeholder: "smtp.qq.com" }), inp("smtp_port", "端口", { type: "number" }), h("label", null, "加密方式", sec),
+        inp("smtp_user", "SMTP 用户名", { autocomplete: "off" }),
+        h("label", null, "SMTP 密码 / 授权码", h("input", { name: "smtp_pass", type: "password", autocomplete: "new-password", placeholder: s.has_smtp_pass ? "已设置（留空表示不修改）" : "" })),
+        inp("smtp_from", "发件人（留空则用 SMTP 用户名）"),
+        h("div", { class: "span2" }, inp("alert_to", "收件邮箱（多个用分号隔开）"))),
+      h("p", { class: "hint" }, "QQ 邮箱 / 163 邮箱需要在邮箱设置里开启 SMTP 并生成「授权码」，这里填授权码而不是登录密码。")),
+    h("div", { class: "card" }, h("h2", null, "新用户的默认分流规则"),
+      h("p", { class: "hint", style: "margin:0 0 8px" }, "没有自定义过规则的用户都使用这里的内容。"), defTa),
+    h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit" }, "保存设置"), h("button", { class: "btn", type: "button", id: "test-mail" }, "发送测试邮件")));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = (n) => form.elements[n].value;
+    const body = {
+      check_interval: Math.max(1, +v("check_interval_min")) * 60, fail_threshold: v("fail_threshold"), test_timeout: v("test_timeout"),
+      test_url: v("test_url"), source_refresh: Math.max(1, +v("source_refresh_h")) * 3600,
+      notify_recovery: form.elements.notify_recovery.checked ? 1 : 0, hide_offline: form.elements.hide_offline.checked ? 1 : 0,
+      smtp_host: v("smtp_host"), smtp_port: v("smtp_port"), smtp_security: v("smtp_security"), smtp_user: v("smtp_user"),
+      smtp_pass: v("smtp_pass"), smtp_from: v("smtp_from"), alert_to: v("alert_to"), default_override: v("default_override"),
+    };
+    try { await api("/api/settings", { method: "PUT", body }); toast("设置已保存"); form.elements.smtp_pass.value = ""; }
+    catch (err) { toast(err.message); }
+  });
+  view.replaceChildren(h("div", { class: "head" }, h("div", null, h("h1", null, "系统设置"))), form);
+  const tm = $("#test-mail");
+  tm.addEventListener("click", busy(tm, async () => { await api("/api/settings/test-email", { method: "POST" }); toast("测试邮件已发送，请查收"); }));
+}
+
+async function viewEvents(view) {
+  const list = await api("/api/events");
+  const LV = { error: "错误", warn: "警告", info: "信息" };
+  view.replaceChildren(
+    h("div", { class: "head" }, h("div", null, h("h1", null, "事件日志"), h("p", { class: "muted" }, "节点上下线、邮件发送、订阅更新失败等记录（保留最近 500 条）。"))),
+    h("div", { class: "card" }, list.length ? list.map((e) => h("div", { class: "ev" },
+      h("span", { class: "muted num" }, fmtTime(e.ts)), h("span", { class: "lv-" + e.level }, LV[e.level] || e.level), h("span", null, e.message)))
+      : h("div", { class: "empty" }, "暂无事件")));
+}
+
+boot();

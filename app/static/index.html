@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>SubHub 订阅中心</title>
+<link rel="stylesheet" href="/static/style.css?v=5">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form id="login-form" class="login-card">
+    <div class="brand big"><span class="logo">S</span>SubHub</div>
+    <p class="muted">登录以查看节点状态和管理分流规则</p>
+    <label>用户名<input name="username" autocomplete="username" required></label>
+    <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary" type="submit">登录</button>
+    <p id="login-err" class="err"></p>
+  </form>
+</div>
+
+<div id="app" class="shell hidden">
+  <header class="topbar">
+    <div class="brand"><span class="logo">S</span>SubHub</div>
+    <nav id="nav" class="nav"></nav>
+    <div class="who"><span id="who"></span><button id="logout" class="btn ghost sm">退出</button></div>
+  </header>
+  <main id="view" class="view"></main>
+</div>
+<div id="toast" class="toast"></div>
+<script src="/static/app.js?v=7"></script>
+</body>
+</html>

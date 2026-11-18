@@ -1,0 +1,486 @@
+"""SubHub: aggregate proxy subscriptions, monitor nodes, serve per-user rule overrides."""
+import asyncio
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
+
+import db
+import engine
+import mailer
+import subgen
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+db.init()
+
+
+# ---------- passwords ----------
+
+def hash_pw(pw: str) -> str:
+    salt = secrets.token_bytes(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=2 ** 14, r=8, p=1)
+    return f"scrypt${salt.hex()}${h.hex()}"
+
+
+def check_pw(pw: str, stored: str) -> bool:
+    try:
+        _, salt, h = stored.split("$")
+        got = hashlib.scrypt(pw.encode(), salt=bytes.fromhex(salt), n=2 ** 14, r=8, p=1)
+        return hmac.compare_digest(got.hex(), h)
+    except (ValueError, TypeError):
+        return False
+
+
+def validate_new_password(pw):
+    if not isinstance(pw, str) or len(pw) < 8:
+        raise HTTPException(400, "密码至少 8 位")
+
+
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.\-一-龥]{2,32}$")
+
+
+# ---------- app ----------
+
+@asynccontextmanager
+async def lifespan(app):
+    task = None if os.environ.get("SUBHUB_NO_LOOP") else asyncio.create_task(engine.loop())
+    yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(SessionMiddleware, secret_key=db.get_setting("secret_key"), session_cookie="subhub",
+                   max_age=14 * 24 * 3600, same_site="strict", https_only=True)
+app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
+def current_user(request: Request):
+    uid = request.session.get("uid")
+    u = db.one("select * from users where id=?", (uid,)) if uid else None
+    if not u or not u["enabled"] or request.session.get("pwv") != u["pw_hash"][-16:]:
+        raise HTTPException(401, "请先登录")
+    return u
+
+
+def admin_user(u=Depends(current_user)):
+    if not u["is_admin"]:
+        raise HTTPException(403, "需要管理员权限")
+    return u
+
+
+def public_user(u):
+    return {k: u[k] for k in ("id", "username", "is_admin", "enabled", "created_at", "last_sub_at")}
+
+
+def base_url(request: Request):
+    return f"https://{request.headers.get('host', 'localhost')}"
+
+
+@app.get("/")
+async def index():
+    return FileResponse(os.path.join(HERE, "static", "index.html"), headers={"Cache-Control": "no-cache"})
+
+
+# ---------- auth ----------
+
+_fails: dict = {}
+
+
+@app.post("/api/login")
+async def login(request: Request, body: dict):
+    ip = request.headers.get("x-real-ip") or request.client.host
+    now = time.time()
+    recent = [t for t in _fails.get(ip, []) if now - t < 600]
+    if len(recent) >= 10:
+        raise HTTPException(429, "失败次数过多，请 10 分钟后再试")
+    u = db.one("select * from users where username=?", (str(body.get("username", "")).strip(),))
+    if not u or not u["enabled"] or not check_pw(str(body.get("password", "")), u["pw_hash"]):
+        _fails[ip] = recent + [now]
+        await asyncio.sleep(0.5)
+        raise HTTPException(401, "用户名或密码错误")
+    _fails.pop(ip, None)
+    request.session.clear()
+    request.session.update({"uid": u["id"], "pwv": u["pw_hash"][-16:]})
+    return public_user(u)
+
+
+@app.post("/api/logout")
+async def logout(request: Request):
+    request.session.clear()
+    return {"ok": True}
+
+
+@app.get("/api/me")
+async def me(request: Request, u=Depends(current_user)):
+    return {**public_user(u), "sub_url": f"{base_url(request)}/s/{u['token']}"}
+
+
+@app.post("/api/me/password")
+async def change_password(request: Request, body: dict, u=Depends(current_user)):
+    if not check_pw(str(body.get("old", "")), u["pw_hash"]):
+        raise HTTPException(400, "原密码不正确")
+    validate_new_password(body.get("new"))
+    h = hash_pw(body["new"])
+    db.x("update users set pw_hash=? where id=?", (h, u["id"]))
+    request.session["pwv"] = h[-16:]
+    return {"ok": True}
+
+
+@app.post("/api/me/token")
+async def reset_my_token(request: Request, u=Depends(current_user)):
+    db.x("update users set token=? where id=?", (db.new_token(), u["id"]))
+    return await me(request, db.one("select * from users where id=?", (u["id"],)))
+
+
+# ---------- nodes ----------
+
+@app.get("/api/nodes")
+async def nodes(u=Depends(current_user)):
+    srcs = {s["id"]: s["name"] for s in db.q("select id,name from sources")}
+    order = {k: i for i, (k, _, _) in enumerate(engine.current_nodes())}
+    rows = sorted(db.q("select * from node_status order by source_id, rowid"),
+                  key=lambda r: order.get(r["key"], len(order)))
+    renamed = {r["key"] for r in db.q("select key from node_names")}
+    out = []
+    for r in rows:
+        orig = re.sub(r"#\d+$", "", r["key"].split(":", 1)[1]) if ":" in r["key"] else r["name"]
+        out.append({"key": r["key"], "name": r["name"], "orig": orig, "renamed": r["key"] in renamed,
+                    "type": r["type"],
+                    "source": srcs.get(r["source_id"], ""), "status": r["status"], "latency": r["latency"],
+                    "last_check": r["last_check"], "last_change": r["last_change"],
+                    "history": db.loads(r["history"], [])[-30:],
+                    **({"server": r["server"]} if u["is_admin"] else {})})
+    return {"nodes": out, "last_round": engine.state["last_round"], "running": engine.state["running"],
+            "interval": db.get_int("check_interval", 300), "mihomo_error": engine.state["mihomo_error"]}
+
+
+@app.post("/api/check")
+async def check_now(u=Depends(admin_user)):
+    engine.wake()
+    return {"ok": True}
+
+
+@app.post("/api/nodes/order")
+async def order_nodes(body: dict, u=Depends(admin_user)):
+    keys = body.get("keys")
+    if not isinstance(keys, list) or len(keys) > 5000 or not all(isinstance(k, str) for k in keys):
+        raise HTTPException(400, "顺序数据无效")
+    db.x("delete from node_order")  # an empty list restores the default order
+    for i, k in enumerate(dict.fromkeys(keys)):
+        db.x("insert into node_order(key,pos) values(?,?)", (k, i))
+    await engine.sync_mihomo()
+    return {"ok": True}
+
+
+@app.post("/api/nodes/rename")
+async def rename_node(body: dict, u=Depends(admin_user)):
+    key = str(body.get("key", ""))
+    if not db.one("select key from node_status where key=?", (key,)):
+        raise HTTPException(404, "节点不存在")
+    name = str(body.get("name") or "").strip()
+    if not name:
+        db.x("delete from node_names where key=?", (key,))  # back to the original name
+    else:
+        if len(name) > 64 or any(ord(c) < 32 for c in name):
+            raise HTTPException(400, "名称不超过 64 个字，且不能包含控制字符")
+        if name in {subgen.MAIN_GROUP, subgen.AUTO_GROUP, subgen.FALLBACK_GROUP, subgen.TRANSIT_GROUP} | subgen.BUILTIN_TARGETS:
+            raise HTTPException(400, "不能和代理组或 DIRECT / REJECT 同名")
+        taken = db.one("select key from node_status where name=? and key<>?", (name, key))
+        if taken:
+            raise HTTPException(400, "已有同名节点")
+        db.x("insert into node_names(key,name) values(?,?) on conflict(key) do update set name=excluded.name",
+             (key, name))
+    await engine.sync_mihomo()
+    row = db.one("select name from node_status where key=?", (key,))
+    return {"ok": True, "name": row["name"] if row else name}
+
+
+# ---------- overrides & subscription ----------
+
+def _groups_for_help():
+    rows = db.q("select name, chain from sources where enabled=1 order by id")
+    transit = [subgen.TRANSIT_GROUP] if any(r["chain"] for r in rows) else []
+    return [subgen.MAIN_GROUP, subgen.AUTO_GROUP, subgen.FALLBACK_GROUP] + transit + [r["name"] for r in rows]
+
+
+def build_for(override_text, hide_offline=None):
+    ov = subgen.parse_override(override_text)
+    nodes = engine.current_nodes()
+    if hide_offline is None:
+        hide_offline = db.get_setting("hide_offline") == "1"
+    if hide_offline:
+        down = {r["key"] for r in db.q("select key from node_status where status='down'")}
+        kept = [n for n in nodes if n[0] not in down]
+        nodes = kept or nodes
+    sources = {s["id"]: s for s in db.q("select id,name,chain,exclusive from sources where enabled=1 order by id")}
+    cfg = subgen.base_config([(sid, p) for _, sid, p in nodes], sources)
+    cfg = subgen.apply_override(cfg, ov)
+    return cfg
+
+
+@app.get("/api/me/override")
+async def get_override(u=Depends(current_user)):
+    return {"override": u["override"] or db.get_setting("default_override") or subgen.DEFAULT_OVERRIDE,
+            "groups": _groups_for_help(), "is_default": not u["override"]}
+
+
+@app.get("/api/override/default")
+async def default_override(u=Depends(current_user)):
+    return {"override": db.get_setting("default_override") or subgen.DEFAULT_OVERRIDE}
+
+
+@app.post("/api/me/override/check")
+async def check_override(body: dict, u=Depends(current_user)):
+    try:
+        cfg = build_for(str(body.get("override", "")))
+    except subgen.OverrideError as e:
+        return {"ok": False, "error": str(e), "warnings": []}
+    return {"ok": True, "warnings": subgen.validate(cfg), "preview": subgen.dump(cfg)}
+
+
+@app.put("/api/me/override")
+async def save_override(body: dict, u=Depends(current_user)):
+    text = str(body.get("override", ""))
+    if len(text) > 200_000:
+        raise HTTPException(400, "内容过长")
+    try:
+        cfg = build_for(text)
+    except subgen.OverrideError as e:
+        raise HTTPException(400, str(e))
+    db.x("update users set override=? where id=?", (text, u["id"]))
+    return {"ok": True, "warnings": subgen.validate(cfg)}
+
+
+@app.get("/s/{token}")
+async def subscription(token: str):
+    u = db.one("select * from users where token=?", (token,))
+    if not u or not u["enabled"]:
+        raise HTTPException(404, "Not Found")
+    text = u["override"] or db.get_setting("default_override") or subgen.DEFAULT_OVERRIDE
+    try:
+        cfg = build_for(text)
+    except subgen.OverrideError:
+        cfg = build_for(subgen.DEFAULT_OVERRIDE)
+    db.x("update users set last_sub_at=? where id=?", (int(time.time()), u["id"]))
+    stats = db.one("select count(*) n from node_status")
+    return PlainTextResponse(subgen.dump(cfg), media_type="text/yaml; charset=utf-8", headers={
+        "Content-Disposition": "attachment; filename*=UTF-8''SubHub",
+        "Profile-Title": "SubHub",
+        "Profile-Update-Interval": "12",
+        "Cache-Control": "no-store",
+        "X-Node-Count": str(stats["n"]),
+    })
+
+
+# ---------- admin: sources ----------
+
+def _source_out(s):
+    return {"id": s["id"], "name": s["name"], "kind": s["kind"], "url": s["url"], "content": s["content"],
+            "exclude": s["exclude"], "enabled": s["enabled"], "chain": s["chain"], "exclusive": s["exclusive"],
+            "count": len(db.loads(s["proxies"], [])),
+            "last_fetch": s["last_fetch"], "last_error": s["last_error"]}
+
+
+def _source_fields(body, partial=False):
+    f = {}
+    if "name" in body or not partial:
+        name = str(body.get("name", "")).strip()
+        if not name or len(name) > 40:
+            raise HTTPException(400, "名称不能为空，且不超过 40 个字")
+        f["name"] = name
+    if "kind" in body or not partial:
+        if body.get("kind") not in ("sub", "links"):
+            raise HTTPException(400, "类型无效")
+        f["kind"] = body["kind"]
+    for k in ("url", "content", "exclude"):
+        if k in body:
+            f[k] = str(body[k] or "").strip()
+    if "exclude" in f and f["exclude"]:
+        try:
+            re.compile(f["exclude"])
+        except re.error as e:
+            raise HTTPException(400, f"排除规则不是合法的正则表达式：{e}")
+    for k in ("enabled", "chain", "exclusive"):
+        if k in body:
+            f[k] = 1 if body[k] else 0
+    if f.get("kind") == "sub" and not re.match(r"^https?://", f.get("url", "")):
+        raise HTTPException(400, "订阅链接必须以 http:// 或 https:// 开头")
+    return f
+
+
+@app.get("/api/sources")
+async def list_sources(u=Depends(admin_user)):
+    return [_source_out(s) for s in db.q("select * from sources order by id")]
+
+
+@app.post("/api/sources")
+async def add_source(body: dict, u=Depends(admin_user)):
+    f = _source_fields(body)
+    sid = db.x("insert into sources(name,kind,url,content,exclude,enabled,chain,exclusive,created_at) "
+               "values(?,?,?,?,?,?,?,?,?)",
+               (f["name"], f["kind"], f.get("url", ""), f.get("content", ""), f.get("exclude", ""),
+                f.get("enabled", 1), f.get("chain", 0), f.get("exclusive", 0), int(time.time())))
+    src = db.one("select * from sources where id=?", (sid,))
+    count, err = await engine.fetch_source(src)
+    await engine.sync_mihomo()
+    engine.wake()
+    return {**_source_out(db.one("select * from sources where id=?", (sid,))), "fetch_error": err}
+
+
+@app.put("/api/sources/{sid}")
+async def edit_source(sid: int, body: dict, u=Depends(admin_user)):
+    if not db.one("select id from sources where id=?", (sid,)):
+        raise HTTPException(404, "不存在")
+    f = _source_fields(body, partial=True)
+    if f:
+        db.x(f"update sources set {', '.join(k + '=?' for k in f)} where id=?", (*f.values(), sid))
+    src = db.one("select * from sources where id=?", (sid,))
+    if src["enabled"] and any(k in f for k in ("url", "content", "kind", "enabled")):
+        await engine.fetch_source(src)
+    await engine.sync_mihomo()
+    engine.wake()
+    return _source_out(db.one("select * from sources where id=?", (sid,)))
+
+
+@app.post("/api/sources/{sid}/refresh")
+async def refresh_source(sid: int, u=Depends(admin_user)):
+    src = db.one("select * from sources where id=?", (sid,))
+    if not src:
+        raise HTTPException(404, "不存在")
+    count, err = await engine.fetch_source(src)
+    await engine.sync_mihomo()
+    engine.wake()
+    return {**_source_out(db.one("select * from sources where id=?", (sid,))), "fetch_error": err}
+
+
+@app.delete("/api/sources/{sid}")
+async def delete_source(sid: int, u=Depends(admin_user)):
+    db.x("delete from sources where id=?", (sid,))
+    await engine.sync_mihomo()
+    return {"ok": True}
+
+
+# ---------- admin: users ----------
+
+@app.get("/api/users")
+async def list_users(request: Request, u=Depends(admin_user)):
+    return [{**public_user(x), "sub_url": f"{base_url(request)}/s/{x['token']}",
+             "custom_rules": bool(x["override"])} for x in db.q("select * from users order by id")]
+
+
+@app.post("/api/users")
+async def add_user(body: dict, u=Depends(admin_user)):
+    name = str(body.get("username", "")).strip()
+    if not USERNAME_RE.match(name):
+        raise HTTPException(400, "用户名 2-32 位，只能包含字母、数字、中文、_ . -")
+    if db.one("select id from users where username=?", (name,)):
+        raise HTTPException(400, "用户名已存在")
+    validate_new_password(body.get("password"))
+    db.x("insert into users(username,pw_hash,is_admin,enabled,token,created_at) values(?,?,?,?,?,?)",
+         (name, hash_pw(body["password"]), 1 if body.get("is_admin") else 0, 1, db.new_token(), int(time.time())))
+    return {"ok": True}
+
+
+@app.put("/api/users/{uid}")
+async def edit_user(uid: int, body: dict, u=Depends(admin_user)):
+    t = db.one("select * from users where id=?", (uid,))
+    if not t:
+        raise HTTPException(404, "不存在")
+    if uid == u["id"] and (body.get("enabled") is False or body.get("is_admin") is False):
+        raise HTTPException(400, "不能停用自己或取消自己的管理员权限")
+    if "enabled" in body:
+        db.x("update users set enabled=? where id=?", (1 if body["enabled"] else 0, uid))
+    if "is_admin" in body:
+        db.x("update users set is_admin=? where id=?", (1 if body["is_admin"] else 0, uid))
+    if body.get("password"):
+        validate_new_password(body["password"])
+        db.x("update users set pw_hash=? where id=?", (hash_pw(body["password"]), uid))
+    if body.get("reset_token"):
+        db.x("update users set token=? where id=?", (db.new_token(), uid))
+    if body.get("reset_rules"):
+        db.x("update users set override='' where id=?", (uid,))
+    return {"ok": True}
+
+
+@app.delete("/api/users/{uid}")
+async def delete_user(uid: int, u=Depends(admin_user)):
+    if uid == u["id"]:
+        raise HTTPException(400, "不能删除自己")
+    db.x("delete from users where id=?", (uid,))
+    return {"ok": True}
+
+
+# ---------- admin: settings ----------
+
+SETTING_KEYS = {
+    "check_interval": int, "fail_threshold": int, "test_url": str, "test_timeout": int,
+    "source_refresh": int, "notify_recovery": int, "hide_offline": int,
+    "smtp_host": str, "smtp_port": int, "smtp_security": str, "smtp_user": str, "smtp_pass": str,
+    "smtp_from": str, "alert_to": str, "default_override": str,
+}
+
+
+@app.get("/api/settings")
+async def get_settings(u=Depends(admin_user)):
+    out = {k: db.get_setting(k, "") for k in SETTING_KEYS if k != "smtp_pass"}
+    out["has_smtp_pass"] = bool(db.get_setting("smtp_pass"))
+    out["default_override"] = out["default_override"] or subgen.DEFAULT_OVERRIDE
+    return out
+
+
+@app.put("/api/settings")
+async def put_settings(body: dict, u=Depends(admin_user)):
+    for k, v in body.items():
+        if k not in SETTING_KEYS:
+            continue
+        if k == "smtp_pass" and not v:
+            continue  # empty means "keep current"
+        if SETTING_KEYS[k] is int:
+            try:
+                v = int(v)
+            except (TypeError, ValueError):
+                raise HTTPException(400, f"{k} 必须是数字")
+        if k == "check_interval" and v < 60:
+            raise HTTPException(400, "检测间隔不能小于 60 秒")
+        if k == "smtp_security" and v not in ("ssl", "starttls", "none"):
+            raise HTTPException(400, "加密方式无效")
+        if k == "default_override":
+            try:
+                subgen.parse_override(v)
+            except subgen.OverrideError as e:
+                raise HTTPException(400, f"默认规则：{e}")
+        db.set_setting(k, v)
+    engine.wake()
+    return {"ok": True}
+
+
+@app.post("/api/settings/test-email")
+async def test_email(u=Depends(admin_user)):
+    try:
+        await mailer.send("[SubHub] 测试邮件", "这是一封测试邮件。收到说明节点离线提醒可以正常发送。")
+    except Exception as e:
+        raise HTTPException(400, f"发送失败：{type(e).__name__}: {e}")
+    return {"ok": True}
+
+
+@app.get("/api/events")
+async def events(u=Depends(admin_user)):
+    return db.q("select * from events order by id desc limit 200")

@@ -1,0 +1,400 @@
+# ================================================================
+# 分流总览（按顺序匹配，命中即停）
+#   1. 局域网 / 私有地址 / Tailscale / 自建服务器           → DIRECT 直连
+#   2. AI 客户端程序（ChatGPT / Claude App）的全部 TCP+UDP   → 🏠 静态住宅IP
+#   3. 泄露检测站点、STUN/TURN（WebRTC 防泄露）              → ✈️ 前置中转
+#   4. DeepSeek API / 控制台                                → 🏠 静态住宅IP
+#   5. 国内域名 / 国内 AI（智谱、豆包、通义、Kimi…）         → DIRECT 直连
+#   6. 国外 AI 域名（ChatGPT、Claude、Gemini、Grok…）        → 🏠 静态住宅IP
+#   7. 国内 IP                                               → DIRECT 直连
+#   8. 其余 UDP / 其余所有流量                               → ✈️ 前置中转
+# 住宅 IP 只承载 AI 流量：域名规则对 TCP 和 UDP(QUIC) 同时生效；
+# AI App 的语音通话媒体流直连 IP、没有域名，靠第 2 条按程序名匹配
+# （电脑和安卓有效，需要在 FlClash 设置里打开「查找进程」；iOS 不支持按程序匹配）。
+# 改 AI 域名：直接在下面 ai_foreign / ai_domestic 的 payload 里增删，
+# 写法 +.example.com 表示 example.com 及其所有子域名。
+# ================================================================
+
+# 客户端里只显示这两个组；节点选择 / 自动选择 / 故障转移 / 各来源分组都隐藏。
+# 以后新增的机场节点会自动进入「前置中转」，新增的住宅节点会自动进入「静态住宅IP」。
+keep-proxy-groups:
+  - ✈️ 前置中转
+  - 🏠 静态住宅IP
+
+find-process-mode: strict
+tcp-concurrent: true
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+rule-providers:
+  cn:     {type: http, behavior: domain, format: mrs, interval: 86400, proxy: ✈️ 前置中转, path: ./ruleset/cn.mrs,    url: "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/cn.mrs"}
+  cn_ip:  {type: http, behavior: ipcidr, format: mrs, interval: 86400, proxy: ✈️ 前置中转, path: ./ruleset/cn_ip.mrs, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geoip/cn.mrs"}
+
+  tailscale:
+    type: inline
+    behavior: domain
+    payload: ['+.ts.net', '+.tailscale.com', '+.tailscale.io']
+
+  # 国外 AI 服务：走住宅 IP
+  ai_foreign:
+    type: inline
+    behavior: domain
+    payload:
+      # OpenAI / ChatGPT / Sora
+      - '+.openai.com'
+      - '+.chatgpt.com'
+      - '+.chat.com'
+      - '+.chatgpt.site'
+      - '+.sora.com'
+      - '+.oaistatic.com'
+      - '+.oaiusercontent.com'
+      - '+.oaistatsig.com'
+      # Anthropic / Claude
+      - '+.anthropic.com'
+      - '+.claude.ai'
+      - '+.claude.com'
+      - '+.clau.de'
+      - '+.claudemcpclient.com'
+      - '+.claudemcpcontent.com'
+      - '+.claudeusercontent.com'
+      # 补充自 v2fly/domain-list-community 与 MetaCubeX geosite:anthropic
+      - '+.anthropic.team'
+      - '+.antspace.dev'
+      - '+.chatbotclaude.com'
+      - '+.claude.app'
+      - '+.claude.dev'
+      - '+.claude.new'
+      - '+.claude.site'
+      - '+.claudeacademy.com'
+      - '+.claudepages.dev'
+      - '+.claudestudio.com'
+      - 'servd-anthropic-website.b-cdn.net'
+      # Claude 网页 / Claude Code 依赖的第三方服务（遥测、风控、客服；与 Claude 主站同出口更稳）
+      - '+.statsigapi.net'
+      - '+.featureassets.org'
+      - '+.prodregistryv2.org'
+      - '+.sentry.io'
+      - '+.intercom.io'
+      - '+.intercomcdn.com'
+      - 'client-api.arkoselabs.com'
+      # Google Gemini / AI Studio / NotebookLM / DeepMind / Jules
+      - '+.gemini.google.com'
+      - '+.gemini.google'
+      - '+.gemini.gstatic.com'
+      - '+.bard.google.com'
+      - '+.aistudio.google.com'
+      - '+.ai.studio'
+      - '+.ai.google.dev'
+      - '+.generativeai.google'
+      - '+.generativelanguage.googleapis.com'
+      - '+.makersuite.google.com'
+      - '+.labs.google'
+      - '+.notebooklm.google.com'
+      - '+.notebooklm.googleapis.com'
+      - '+.jules.google.com'
+      - '+.deepmind.com'
+      - '+.deepmind.google'
+      - '+.antigravity.google'
+      - '+.flow.google.com'
+      - '+.stitch.withgoogle.com'
+      - '+.opal.google.com'
+      - '+.notebook.google.com'
+      # xAI / Grok
+      - '+.x.ai'
+      - '+.grok.com'
+      - '+.grok.x.com'
+      - '+.grokipedia.com'
+      # Perplexity / Poe / You / Duck
+      - '+.perplexity.ai'
+      - '+.perplexity.com'
+      - '+.pplx.ai'
+      - '+.poe.com'
+      - '+.poecdn.net'
+      - '+.you.com'
+      - '+.duck.ai'
+      # Mistral / Cohere / Groq / Cerebras / OpenRouter / Together / Fireworks
+      - '+.mistral.ai'
+      - '+.cohere.ai'
+      - '+.cohere.com'
+      - '+.groq.com'
+      - '+.cerebras.ai'
+      - '+.openrouter.ai'
+      - '+.together.xyz'
+      - '+.fireworks.ai'
+      - '+.deepinfra.com'
+      - '+.novita.ai'
+      - '+.chutes.ai'
+      # HuggingFace / Replicate
+      - '+.huggingface.co'
+      - '+.hf.co'
+      - '+.hf.space'
+      - '+.replicate.com'
+      - '+.replicate.delivery'
+      # AI 编程助手：Cursor / Windsurf / Copilot / Devin / CodeRabbit / Qoder
+      - '+.cursor.com'
+      - '+.cursor.sh'
+      - '+.cursorapi.com'
+      - '+.cursor-cdn.com'
+      - '+.codeium.com'
+      - '+.codeiumdata.com'
+      - '+.windsurf.com'
+      - '+.windsurf.build'
+      - '+.copilot.com'
+      - '+.copilot.microsoft.com'
+      - '+.copilot.cloud.microsoft'
+      - '+.copilot-stg.com'
+      - '+.githubcopilot.com'
+      - '+.copilot-proxy.githubusercontent.com'
+      - '+.copilot-workspace.githubnext.com'
+      - '+.devin.ai'
+      - '+.coderabbit.ai'
+      - '+.qoder.com'
+      - '+.kiro.dev'
+      - '+.deepwiki.com'
+      - '+.deepwiki.org'
+      # AI 绘画 / 视频 / 语音 / 音乐
+      - '+.midjourney.com'
+      - '+.stability.ai'
+      - '+.leonardo.ai'
+      - '+.ideogram.ai'
+      - '+.runwayml.com'
+      - '+.pika.art'
+      - '+.lumalabs.ai'
+      - '+.elevenlabs.io'
+      - '+.elevenlabs.com'
+      - '+.suno.com'
+      - '+.udio.com'
+      - '+.openart.ai'
+      - '+.novelai.net'
+      - '+.dreamgen.com'
+      - '+.lovart.ai'
+      - '+.tripo3d.ai'
+      - '+.jasper.ai'
+      - '+.clipdrop.co'
+      - '+.h2o.ai'
+      # 其他 AI 平台 / 客户端 / 浏览器
+      - '+.meta.ai'
+      - '+.pi.ai'
+      - '+.inflection.ai'
+      - '+.ai.com'
+      - '+.grok.ai'
+      - '+.manus.im'
+      - '+.manuscdn.com'
+      - '+.anythingllm.com'
+      - '+.lmstudio.ai'
+      - '+.ollama.com'
+      - '+.dify.ai'
+      - '+.langchain.com'
+      - '+.crewai.com'
+      - '+.openclaw.ai'
+      - '+.arena.ai'
+      - '+.sider.ai'
+      - '+.notegpt.io'
+      - '+.talkai.info'
+      - '+.diabrowser.com'
+      - '+.plannotator.ai'
+      - '+.spicywriter.com'
+      - '+.youmind.ai'
+      - '+.youmind.com'
+      - '+.grazie.ai'
+      - '+.moonshot.ai'
+      - '+.kimi.ai'
+      - '+.minimax.io'
+      - '+.comfy.org'
+      - '+.liveperson.net'
+      - '+.lpsnmedia.net'
+      # Bing / Copilot、ChatGPT / Claude 语音
+      - '+.bing.com'
+      - '+.livekit.cloud'
+
+  # 国内 AI 服务：直连，不浪费住宅 IP 流量
+  ai_domestic:
+    type: inline
+    behavior: domain
+    payload:
+      # 智谱 ChatGLM / 清言
+      - '+.zhipuai.cn'
+      - '+.chatglm.cn'
+      - '+.chatglm.com'
+      - '+.bigmodel.cn'
+      # 字节 豆包 / 即梦 / 扣子 / 火山方舟 / Trae
+      - '+.doubao.com'
+      - '+.jimeng.jianying.com'
+      - '+.coze.cn'
+      - '+.coze.com'
+      - '+.volces.com'
+      - '+.volcengine.com'
+      - '+.trae.cn'
+      - '+.trae.com.cn'
+      # 阿里 通义千问 / 百炼 / 夸克
+      - '+.tongyi.com'
+      - '+.tongyi.aliyun.com'
+      - '+.qwen.ai'
+      - '+.dashscope.aliyuncs.com'
+      - '+.aliyuncs.com'
+      - '+.quark.cn'
+      # 百度 文心一言 / 飞桨
+      - '+.yiyan.baidu.com'
+      - '+.wenxin.baidu.com'
+      - '+.ernie.baidu.com'
+      - '+.paddlepaddle.org.cn'
+      # 腾讯 元宝 / 混元
+      - '+.yuanbao.tencent.com'
+      - '+.hunyuan.tencent.com'
+      - '+.hunyuan.cloud.tencent.com'
+      # 讯飞星火
+      - '+.xfyun.cn'
+      - '+.spark.xfyun.cn'
+      # 商汤 商量 / 秒画
+      - '+.sensetime.com'
+      - '+.sensechat.com'
+      - '+.sensecore.com'
+      - '+.miaohua.sensetime.com'
+      # 月之暗面 Kimi 国内站
+      - '+.moonshot.cn'
+      - '+.kimi.moonshot.cn'
+      # MiniMax 海螺 / 零一万物 / 百川 / 阶跃星辰
+      - '+.minimaxi.com'
+      - '+.hailuoai.com'
+      - '+.01.ai'
+      - '+.lingyiwanwu.com'
+      - '+.baichuan-ai.com'
+      - '+.baichuan-ai.cn'
+      - '+.stepfun.com'
+      # DeepSeek 官网（API / 控制台在下面单独走住宅 IP）
+      - '+.deepseek.com'
+      # 开源模型社区 / 镜像站
+      - '+.modelscope.cn'
+      - '+.shengsuanyun.com'
+      - '+.hf-mirror.com'
+
+rules:
+  # ① 局域网 / 私有地址 / Tailscale：直连
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve     # CGNAT 段，Tailscale 节点地址
+  - RULE-SET,tailscale,DIRECT
+
+  # 自建服务器：必须直连，否则 TUN 会把 SSH(22) 塞进代理，表现为 "Connection closed by <ip> port 22"
+  - IP-CIDR,203.0.113.10/32,DIRECT,no-resolve      # 你的 VPS（改成自己的 IP）
+  - IP-CIDR,198.51.100.20/32,DIRECT,no-resolve     # 你的另一台服务器（可删）
+
+  # ② AI 客户端程序：整个程序的 TCP + UDP（包括语音通话的媒体流）都走住宅 IP
+  - PROCESS-NAME,ChatGPT,🏠 静态住宅IP                  # macOS ChatGPT
+  - PROCESS-NAME,ChatGPT.exe,🏠 静态住宅IP              # Windows ChatGPT
+  - PROCESS-NAME,Claude,🏠 静态住宅IP                   # macOS Claude
+  - PROCESS-NAME,Claude Helper,🏠 静态住宅IP            # macOS Claude 的网络子进程
+  - PROCESS-NAME,Claude Helper (Renderer),🏠 静态住宅IP # macOS Claude 的页面进程
+  - PROCESS-NAME,claude.exe,🏠 静态住宅IP               # Windows Claude
+  - PROCESS-NAME,com.openai.chatgpt,🏠 静态住宅IP       # 安卓 ChatGPT
+  - PROCESS-NAME,com.anthropic.claude,🏠 静态住宅IP     # 安卓 Claude
+
+  # ③ 隐私 / 泄露检测站点：必须走代理
+  #    国内规则集把 browserleaks.com 这类站点误收录成国内域名，一旦被 ⑤ 抓走就变成直连，
+  #    页面自身请求用真实出口 IP 出网，WebRTC 测试直接暴露家宽地址。
+  - DOMAIN-SUFFIX,browserleaks.com,✈️ 前置中转
+  - DOMAIN-SUFFIX,browserleaks.org,✈️ 前置中转
+  - DOMAIN-SUFFIX,browserleaks.net,✈️ 前置中转
+  - DOMAIN-SUFFIX,ipleak.net,✈️ 前置中转
+  - DOMAIN-SUFFIX,dnsleaktest.com,✈️ 前置中转
+  - DOMAIN-SUFFIX,whatismyipaddress.com,✈️ 前置中转
+  - DOMAIN-SUFFIX,ip.sb,✈️ 前置中转
+
+  # ③-1 STUN / TURN：必须先于国内域名和国内 IP 命中，统一走前置中转
+  #    stun.miwifi.com、stun.chat.bilibili.com 这些国内 STUN 域名都在国内规则集里，
+  #    被抓成 DIRECT 后 WebRTC 就从家宽直连出去，真实公网 IP 直接暴露给检测节点。
+  #    和 MATCH 出口保持一致，检测结果不会再出现"未知 IP"。
+  #    （AI App 的 STUN 已在 ② 按程序走住宅 IP，和它的 TCP 出口一致）
+  - DOMAIN-KEYWORD,stun,✈️ 前置中转
+  - DOMAIN-KEYWORD,turn,✈️ 前置中转
+  - AND,((NETWORK,UDP),(DST-PORT,3478)),✈️ 前置中转
+  - AND,((NETWORK,UDP),(DST-PORT,5349)),✈️ 前置中转
+  - AND,((NETWORK,UDP),(DST-PORT,19302)),✈️ 前置中转
+
+  # ④ DeepSeek API / 控制台：走住宅 IP（必须排在国内域名和 deepseek.com 直连之前）
+  - DOMAIN-SUFFIX,api.deepseek.com,🏠 静态住宅IP
+  - DOMAIN-SUFFIX,platform.deepseek.com,🏠 静态住宅IP
+
+  # ⑤ 国内网站、国内 AI：直连
+  - RULE-SET,cn,DIRECT
+  - RULE-SET,ai_domestic,DIRECT
+  - DOMAIN-SUFFIX,ai.cn,DIRECT          # 国内 .ai.cn 域
+  - DOMAIN-KEYWORD,-ai.cn,DIRECT        # 国内 xx-ai.cn 域
+  - DOMAIN-KEYWORD,ai.com.cn,DIRECT     # 国内 .ai.com.cn 域
+  - DOMAIN-KEYWORD,deepseek,DIRECT      # DeepSeek 其余子域
+
+  # ⑥ 国外 AI：走住宅 IP（域名规则对 TCP 和 UDP/QUIC 都生效，同一网站 TCP/UDP 同出口）
+  - RULE-SET,ai_foreign,🏠 静态住宅IP
+
+  # ⑦ 国内 IP 兜底直连
+  - RULE-SET,cn_ip,DIRECT
+
+  # ⑧ 其余 UDP（含 WebRTC 媒体流）统一走中转：
+  #    住宅 IP 和中转节点出口不同，只要 UDP 和 TCP 不同源，
+  #    IPSuper / browserleaks 就会把另一个出口标成"未知泄露源"。
+  - NETWORK,udp,✈️ 前置中转
+
+  # ⑨ 其余流量（普通国外网站）：走前置中转，不占用住宅 IP
+  - MATCH,✈️ 前置中转
+
+dns:
+  enable: true
+  listen: 0.0.0.0:1053
+  ipv6: false
+  prefer-h3: false
+  respect-rules: false
+  use-system-hosts: false
+  cache-algorithm: arc
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - '+.lan'
+    - '+.local'
+    - '*.localdomain'
+    - '*.localhost'
+    - '*.invalid'
+    - '+.pool.ntp.org'
+    - 'time.*.com'
+    - 'ntp.*.com'
+    - '+.edu.cn'
+    - '*.ntp.org.cn'
+    - time1.cloud.tencent.com
+    - '+.msftconnecttest.com'
+    - '+.msftncsi.com'
+    - localhost.ptlogin2.qq.com
+    - localhost.sec.qq.com
+    - localhost.work.weixin.qq.com
+    - '+.srv.nintendo.net'
+    - 'xbox.*.microsoft.com'
+    - xnotify.xboxlive.com
+    - lens.l.google.com
+    - music.163.com
+    - '*.music.163.com'
+    - '*.126.net'
+    - musicapi.taihe.com
+    - music.taihe.com
+    - songsearch.kugou.com
+    - trackercdn.kugou.com
+    - '*.kuwo.cn'
+    - y.qq.com
+    - '*.y.qq.com'
+    - '*.music.migu.cn'
+    - music.migu.cn
+    - mesu.apple.com
+    - swscan.apple.com
+    - swdownload.apple.com
+  default-nameserver: [223.5.5.5, 1.2.4.8]
+  # 国外 DNS 经前置中转查询
+  nameserver:
+    - 'https://cloudflare-dns.com/dns-query#✈️ 前置中转'
+    - 'https://8.8.4.4/dns-query#ecs=1.1.1.1/24&ecs-override=true&✈️ 前置中转'
+  # 节点服务器域名（含住宅 IP 服务商）用国内 DNS 解析
+  proxy-server-nameserver: [223.5.5.5, 119.29.29.29, 'https://223.5.5.5/dns-query', 'https://doh.pub/dns-query']
+  # 国内域名、国内 AI、Tailscale 用国内 DNS
+  nameserver-policy:
+    'rule-set:cn':          [223.5.5.5, 119.29.29.29, 'https://223.5.5.5/dns-query', 'https://doh.pub/dns-query']
+    'rule-set:ai_domestic': [223.5.5.5, 119.29.29.29, 'https://223.5.5.5/dns-query', 'https://doh.pub/dns-query']
+    'rule-set:tailscale':   [223.5.5.5, 119.29.29.29, 'https://223.5.5.5/dns-query', 'https://doh.pub/dns-query']
