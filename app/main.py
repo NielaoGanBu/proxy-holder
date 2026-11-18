@@ -287,8 +287,8 @@ async def subscription(token: str):
     db.x("update users set last_sub_at=? where id=?", (int(time.time()), u["id"]))
     stats = db.one("select count(*) n from node_status")
     return PlainTextResponse(subgen.dump(cfg), media_type="text/yaml; charset=utf-8", headers={
-        "Content-Disposition": "attachment; filename*=UTF-8''SubHub",
-        "Profile-Title": "SubHub",
+        "Content-Disposition": "attachment; filename*=UTF-8''Babel%20Host",
+        "Profile-Title": "Babel Host",
         "Profile-Update-Interval": "12",
         "Cache-Control": "no-store",
         "X-Node-Count": str(stats["n"]),
@@ -480,7 +480,7 @@ async def put_settings(body: dict, u=Depends(admin_user)):
 @app.post("/api/settings/test-email")
 async def test_email(u=Depends(admin_user)):
     try:
-        await mailer.send("[SubHub] 测试邮件", "这是一封测试邮件。收到说明节点离线提醒可以正常发送。")
+        await mailer.send("[Babel Host] 测试邮件", "这是一封测试邮件。收到说明节点离线提醒可以正常发送。")
     except Exception as e:
         raise HTTPException(400, f"发送失败：{type(e).__name__}: {e}")
     return {"ok": True}
