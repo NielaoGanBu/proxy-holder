@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+    secrets:
+      SENSITIVE_STRINGS:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest==8.3.5
+
+      - name: Syntax check
+        run: |
+          python -m py_compile app/*.py
+          node --check app/static/app.js
+          bash -n deploy/remote-deploy.sh
+
+      - name: Unit tests
+        run: pytest -q tests
+
+      - name: Guard against committed secrets and private data
+        env:
+          # newline-separated real domains / IPs that must never appear in the repo
+          SENSITIVE: ${{ secrets.SENSITIVE_STRINGS }}
+        run: |
+          if grep -rlIE "BEGIN [A-Z ]*PRIVATE KEY|gh[opsu]_[A-Za-z0-9]{30,}" --exclude-dir=.git .; then
+            echo "::error::a private key or GitHub token is committed in the files listed above"; exit 1
+          fi
+          if [ -n "$SENSITIVE" ]; then
+            printf '%s\n' "$SENSITIVE" | sed '/^$/d' > "$RUNNER_TEMP/sensitive.txt"
+            if grep -rlIiF -f "$RUNNER_TEMP/sensitive.txt" --exclude-dir=.git .; then
+              echo "::error::private domain/IP found in the files listed above; replace it with a placeholder"; exit 1
+            fi
+          fi

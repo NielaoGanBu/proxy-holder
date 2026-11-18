@@ -1,0 +1,59 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "requirements.txt"
+      - "deploy/remote-deploy.sh"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TARGET: deploy@${{ secrets.DEPLOY_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host *\n  StrictHostKeyChecking yes\n  ServerAliveInterval 15\n' > ~/.ssh/config
+
+      - name: Snapshot running release
+        run: ssh "$TARGET" 'bash -s' -- prepare < deploy/remote-deploy.sh
+
+      - name: Upload code
+        run: |
+          rsync -rlz --delete --chmod=D755,F644 --exclude __pycache__ app/ "$TARGET:/opt/subhub/app/"
+          # --inplace: deploy may write the file but not create temp files in /opt/subhub
+          rsync -z --inplace --chmod=F644 requirements.txt "$TARGET:/opt/subhub/requirements.txt"
+
+      - name: Install, restart and health-check (rolls back on failure)
+        run: ssh "$TARGET" 'bash -s' -- activate < deploy/remote-deploy.sh
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/id_ed25519
