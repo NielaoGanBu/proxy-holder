@@ -92,6 +92,13 @@ cd /opt/subhub/app && runuser -u subhub -- env SUBHUB_DB=/opt/subhub/data/subhub
 
 `examples/ai-residential-override.yaml` 是一份完整示例：国外 AI（ChatGPT / Claude / Gemini 等）及 AI 客户端进程走住宅 IP，国内与国内 AI 直连，STUN/TURN 与其余 UDP 统一走前置中转以避免 WebRTC 泄露。使用前需要先添加一个名为 `🏠 静态住宅IP` 并勾选「经前置中转连接」「专用节点」的节点来源，并把示例里的服务器 IP 改成自己的。
 
+## 开发与发布
+
+- 改动通过 Pull Request 提交；PR 会自动运行 CI（语法检查、`pytest`、敏感信息扫描）。
+- 合并到 `main` 后，`.github/workflows/deploy.yml` 通过 SSH 以受限的 `deploy` 用户发布到服务器：先快照当前版本，上传 `app/`，安装依赖、重启并做健康检查，失败自动回滚。
+- 需要的 Actions secrets：`DEPLOY_HOST`（服务器地址）、`DEPLOY_SSH_KEY`（deploy 用户私钥）、`DEPLOY_KNOWN_HOSTS`（服务器 host key）、`SENSITIVE_STRINGS`（可选，每行一个禁止出现在仓库里的私有字符串）。
+- 服务器上的 `deploy` 用户需要：可写 `/opt/subhub/app`、`/opt/subhub/venv`、`/opt/subhub/requirements.txt`，以及 sudoers 规则 `deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart subhub, /usr/bin/systemctl is-active subhub`。
+
 ## 环境变量
 
 | 变量 | 默认值 |

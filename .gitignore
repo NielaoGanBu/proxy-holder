@@ -7,3 +7,7 @@ venv/
 *.db-shm
 data/
 .DS_Store
+local/
+CLAUDE.local.md
+.claude/settings.local.json
+.pytest_cache/
