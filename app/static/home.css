@@ -43,7 +43,7 @@ code { font-family: var(--mono); }
 .btn:hover { border-color: var(--accent); }
 .btn:active { transform: scale(.97); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn.primary:hover { filter: brightness(1.07); box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 30%, transparent); }
+.btn.primary:hover { filter: brightness(1.07); box-shadow: var(--shadow-lg); }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn.ghost:hover { background: var(--panel); }
 .btn.lg { padding: 12px 22px; font-size: 16px; border-radius: 10px; }
@@ -90,7 +90,7 @@ code { font-family: var(--mono); }
 .chip span { overflow: hidden; text-overflow: ellipsis; }
 .chip span { color: var(--muted); }
 .link-card { width: 100%; padding: 22px 24px; border-radius: 16px;
-  background: var(--panel); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: var(--shadow-lg), 0 0 0 6px color-mix(in srgb, var(--accent) 8%, transparent); }
+  background: var(--panel); border: 1.5px solid color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow: var(--shadow-lg); }
 .lc-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: var(--muted); }
 .lc-live { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); }
 .lc-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
