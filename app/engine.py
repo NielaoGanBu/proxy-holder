@@ -248,7 +248,7 @@ async def _alert(went_down, recovered, threshold):
     total = db.one("select count(*) n, sum(status='up') up from node_status")
     lines.append(f"当前在线 {total['up'] or 0} / {total['n']} 个节点。")
     lines.append(f"检测时间：{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}")
-    subject = (f"[SubHub] {len(went_down)} 个节点离线" if went_down else f"[SubHub] {len(recovered)} 个节点恢复")
+    subject = (f"[Babel Host] {len(went_down)} 个节点离线" if went_down else f"[Babel Host] {len(recovered)} 个节点恢复")
     for r in went_down:
         db.log_event("error", f"节点离线：{r['name']}")
     for r, _ in recovered:

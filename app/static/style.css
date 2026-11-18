@@ -32,7 +32,8 @@ code, pre, textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, Con
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 20px; padding: 0 20px; height: 56px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 16px; white-space: nowrap; }
 .brand.big { font-size: 22px; }
-.logo { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 700; }
+.logo { display: block; width: 26px; height: 26px; border-radius: 7px; flex: none; }
+.brand.big .logo { width: 32px; height: 32px; border-radius: 9px; }
 .nav { display: flex; gap: 2px; flex: 1; overflow-x: auto; scrollbar-width: none; }
 .nav a { padding: 7px 12px; border-radius: 8px; color: var(--muted); text-decoration: none; white-space: nowrap; }
 .nav a:hover { color: var(--text); background: var(--bg); }

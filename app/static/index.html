@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>SubHub 订阅中心</title>
-<link rel="stylesheet" href="/static/style.css?v=6">
+<title>Babel Host · 订阅中心</title>
+<link rel="icon" href="/static/favicon.svg?v=1" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css?v=7">
 </head>
 <body>
 <div id="login" class="login hidden">
   <form id="login-form" class="login-card">
-    <div class="brand big"><span class="logo">S</span>SubHub</div>
+    <div class="brand big"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="32" height="32">Babel Host</div>
     <p class="muted">登录以查看节点状态和管理分流规则</p>
     <label>用户名<input name="username" autocomplete="username" required></label>
     <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
@@ -22,7 +23,7 @@
 
 <div id="app" class="shell hidden">
   <header class="topbar">
-    <div class="brand"><span class="logo">S</span>SubHub</div>
+    <div class="brand"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="26" height="26">Babel Host</div>
     <nav id="nav" class="nav"></nav>
     <div class="who"><span id="who"></span><button id="logout" class="btn ghost sm">退出</button></div>
   </header>

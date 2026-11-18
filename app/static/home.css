@@ -1,4 +1,4 @@
-/* SubHub 展示首页 —— 颜色、字体、圆角与控制台（style.css）同一套 */
+/* Babel Host 展示首页 —— 颜色、字体、圆角与控制台（style.css）同一套 */
 :root {
   --bg: #f5f6f8; --panel: #ffffff; --text: #1d2129; --muted: #555c69; --line: #e5e7eb;
   --accent: #2f6fed; --accent-weak: #e8f0fe; --ok: #16a34a; --warn: #d97706; --bad: #dc2626; --idle: #9ca3af;
@@ -35,8 +35,8 @@ code { font-family: var(--mono); }
 .ok-t { color: var(--ok); } .warn-t { color: var(--warn); } .bad-t { color: var(--bad); }
 
 /* ---------- 控制台同款基础件 ---------- */
-.logo { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 700; }
-.logo.sm { width: 20px; height: 20px; border-radius: 6px; font-size: 11px; }
+.logo { display: block; width: 26px; height: 26px; border-radius: 7px; flex: none; }
+.logo.sm { width: 20px; height: 20px; border-radius: 6px; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--panel); color: var(--text); font: inherit; font-size: 14px; line-height: 1.4; cursor: pointer; white-space: nowrap; text-decoration: none;
   transition: border-color .15s, transform .15s, filter .15s, box-shadow .2s; }

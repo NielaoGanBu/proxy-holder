@@ -1,6 +1,6 @@
 # proxy-holder（SubHub 订阅中心）
 
-节点聚合 + mihomo 测速告警 + 多用户在线覆写规则的订阅网站。功能、部署和覆写语法见 README.md。
+节点聚合 + mihomo 测速告警 + 多用户在线覆写规则的订阅网站。对外品牌名是 **Babel Host**（图标是巴别塔，`app/static/favicon.svg`）；代码、服务名、路径里的 `subhub` 是内部名，不改。功能、部署和覆写语法见 README.md。
 真实域名、服务器、账号等私有信息在 **CLAUDE.local.md**（不进仓库）。
 
 ## 工作流（必须遵守）

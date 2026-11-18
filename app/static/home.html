@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="SubHub 把多个机场订阅和自建节点合成一条订阅链接，分流规则写在云端，客户端自动同步。">
-<title>SubHub 订阅中心</title>
-<link rel="stylesheet" href="/static/home.css?v=6">
+<meta name="description" content="Babel Host 把多个机场订阅和自建节点合成一条订阅链接，分流规则写在云端，客户端自动同步。">
+<title>Babel Host · 订阅中心</title>
+<link rel="icon" href="/static/favicon.svg?v=1" type="image/svg+xml">
+<link rel="stylesheet" href="/static/home.css?v=7">
 </head>
 <body>
 
 <header class="nav" id="nav">
-  <a class="brand" href="/"><span class="logo">S</span>SubHub</a>
+  <a class="brand" href="/"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="26" height="26">Babel Host</a>
   <nav class="nav-links" aria-label="页面导航">
     <a href="#merge">订阅合一</a>
     <a href="#rules">云端规则</a>
@@ -64,7 +65,7 @@
 <section class="merge" id="merge" aria-labelledby="merge-h">
   <div class="merge-side">
     <h2 id="merge-h" class="sec-title">所有来源，<br>一处维护</h2>
-    <p class="sec-lead">节点由管理员统一添加。SubHub 按设定的间隔自动拉取、解析，再按你排好的顺序合成每个人的订阅。</p>
+    <p class="sec-lead">节点由管理员统一添加。Babel Host 按设定的间隔自动拉取、解析，再按你排好的顺序合成每个人的订阅。</p>
     <div class="panel sources-panel">
       <div class="sp-head"><span>节点来源</span><span class="muted">共 64 个节点</span></div>
       <ul class="sp-list">
@@ -170,7 +171,7 @@
       </table>
     </div>
     <div class="mail panel" id="mail">
-      <div class="mail-from"><span class="logo sm">S</span><b>SubHub</b><span class="muted">14:21</span></div>
+      <div class="mail-from"><img class="logo sm" src="/static/favicon.svg?v=1" alt="" width="20" height="20"><b>Babel Host</b><span class="muted">14:21</span></div>
       <b class="mail-subj">节点离线：美西 02 · 机场 A</b>
       <p>连续 3 次检测失败，最后一次成功是 14:05。恢复后会再发一封邮件。</p>
     </div>
@@ -182,7 +183,7 @@
   <div class="cta-band">
     <div class="cta-main">
       <h2 id="cta-h" class="cta-title" data-rise>导入一次，<br>以后只改规则</h2>
-      <p class="cta-sub">SubHub 目前是邀请制，账号由管理员开通。</p>
+      <p class="cta-sub">Babel Host 目前是邀请制，账号由管理员开通。</p>
       <div class="cta-actions">
         <a class="btn on-accent lg" href="/app" data-login>登录控制台</a>
         <a class="btn on-accent-ghost lg" href="#register" data-register>申请账号</a>
@@ -199,7 +200,7 @@
 
 <footer class="foot">
   <div class="foot-brand">
-    <a class="brand" href="/"><span class="logo">S</span>SubHub</a>
+    <a class="brand" href="/"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="26" height="26">Babel Host</a>
     <p>多份订阅合成一条链接，分流规则写在云端。</p>
   </div>
   <div class="foot-cols">
@@ -208,13 +209,13 @@
     <div><b>支持的协议</b><span>ss · vmess · vless</span><span>trojan · hysteria2 · tuic</span><span>anytls · socks5</span></div>
     <div><b>账号</b><a href="/app" data-login>登录</a><a href="#register" data-register>申请账号</a></div>
   </div>
-  <p class="foot-legal">© 2026 SubHub 订阅中心</p>
+  <p class="foot-legal">© 2026 Babel Host</p>
 </footer>
 
 <dialog id="register-dlg" aria-labelledby="reg-h">
   <form method="dialog">
     <h2 id="reg-h">申请账号</h2>
-    <p>SubHub 目前是邀请制：节点由管理员统一维护，账号也由管理员开通。请联系邀请你的人，拿到用户名和初始密码后直接登录。</p>
+    <p>Babel Host 目前是邀请制：节点由管理员统一维护，账号也由管理员开通。请联系邀请你的人，拿到用户名和初始密码后直接登录。</p>
     <div class="dlg-actions">
       <button class="btn" value="close">知道了</button>
       <a class="btn primary" href="/app">去登录</a>
