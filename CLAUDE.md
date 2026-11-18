@@ -21,7 +21,8 @@
 ## 目录
 
 - `app/main.py` 路由与 API（FastAPI）；`app/engine.py` 订阅拉取、测速循环、告警；`app/subgen.py` 订阅生成与覆写合并；`app/links.py` 分享链接解析；`app/db.py` SQLite（含简单迁移）；`app/mailer.py` SMTP；`app/manage.py` 创建管理员。
-- `app/static/` 原生 JS 前端，无构建步骤。改了 `app.js` / `style.css` 要同步把 `index.html` 里的 `?v=N` 加一，避免浏览器缓存。
+- `app/static/` 原生 JS 前端，无构建步骤。`/` 是展示首页（`home.html/css/js`，动效用 `vendor/` 里固定版本的 GSAP + ScrollTrigger），控制台在 `/app`（`index.html` + `app.js`）。改了 `app.js` / `style.css` 要同步把 `index.html` 里的 `?v=N` 加一，改了 `home.css` / `home.js` 同样要把 `home.html` 里的 `?v=N` 加一，避免浏览器缓存。
+- 首页配色、字体、圆角沿用控制台 `style.css` 的 `:root` token，两边改色要一起改。
 - `deploy/` 部署文件；`examples/` 覆写示例；`tests/` pytest。
 
 ## 开发与验证
