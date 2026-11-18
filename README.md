@@ -21,7 +21,7 @@
 ```
 
 - `app/main.py` 网页与 API；`app/engine.py` 订阅拉取、测速循环与告警；`app/subgen.py` 订阅生成与覆写合并；`app/links.py` 分享链接解析；`app/mailer.py` SMTP。
-- 前端是无构建步骤的原生 JS（`app/static/`）。
+- 前端是无构建步骤的原生 JS（`app/static/`）：`/` 是展示首页，控制台在 `/app`；首页的滚动动效用随仓库提供的 GSAP（`app/static/vendor/`），不依赖外部 CDN。
 
 ## 部署（Debian / Ubuntu）
 

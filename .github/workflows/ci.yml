@@ -28,6 +28,7 @@ jobs:
         run: |
           python -m py_compile app/*.py
           node --check app/static/app.js
+          node --check app/static/home.js
           bash -n deploy/remote-deploy.sh
 
       - name: Unit tests

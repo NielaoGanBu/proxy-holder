@@ -95,6 +95,11 @@ def base_url(request: Request):
 
 
 @app.get("/")
+async def home():
+    return FileResponse(os.path.join(HERE, "static", "home.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/app")
 async def index():
     return FileResponse(os.path.join(HERE, "static", "index.html"), headers={"Cache-Control": "no-cache"})
 
