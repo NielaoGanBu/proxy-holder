@@ -69,6 +69,28 @@ cd /opt/subhub/app && runuser -u subhub -- env SUBHUB_DB=/opt/subhub/data/subhub
 
 `deploy/nginx-subhub.conf` 里第二个 `server` 块是把同机 S-UI 的订阅转发到 `proxy.example.com/sub/` 的示例，不需要可以删掉；`deploy/certbot-deploy-hook.sh` 里重启 s-ui 的那行同理。
 
+### 放在 Cloudflare 后面（隐藏源站 IP）
+
+想让别人查不到服务器 IP 时，用一个**不和节点共用**的域名和服务器，DNS 记录开橙色云朵，然后把第 6 步换成：
+
+1. Cloudflare 里：SSL/TLS 模式设为 **Full (strict)**；在 Origin Server 用服务器上生成的 CSR 签一张 Origin CA 证书（私钥不出服务器），并打开 **Authenticated Origin Pulls**（Global）。
+2. 服务器上：
+
+```bash
+install -d -m 700 /etc/subhub/tls && cd /etc/subhub/tls
+openssl ecparam -genkey -name prime256v1 -noout -out origin.key && chmod 600 origin.key
+openssl req -new -key origin.key -subj "/CN=sub.example.com" -addext "subjectAltName=DNS:sub.example.com" -out origin.csr
+# 把 origin.csr 贴到 Cloudflare，签出的证书存为 origin.crt
+curl -fsS -o cloudflare-aop-ca.pem https://developers.cloudflare.com/ssl/static/authenticated_origin_pull_ca.pem
+
+bash /opt/subhub/deploy/cloudflare-origin.sh          # 生成 real-IP 片段和只放行 Cloudflare 的防火墙
+cp /opt/subhub/deploy/subhub-firewall.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now subhub-firewall
+cp /opt/subhub/deploy/nginx-subhub-cloudflare.conf /etc/nginx/sites-enabled/subhub.conf   # 改成你的域名
+nginx -t && systemctl reload nginx
+```
+
+这样 443 只有 Cloudflare 能连，且必须带 Cloudflare 的客户端证书；直接扫 IP 拿不到证书也拿不到页面。客户端真实 IP 取自 `CF-Connecting-IP`（登录限流依赖它）。Cloudflare 默认不缓存 `/s/…`、`/api/…` 这类无扩展名路径，订阅响应也带 `Cache-Control: no-store`；不要对订阅路径开 Bot Fight Mode / JS 挑战，否则客户端拉不到。Cloudflare 偶尔调整 IP 段，重新跑一次 `cloudflare-origin.sh` 即可。
+
 ## 使用
 
 1. 管理员登录后在「节点来源」添加机场订阅或节点链接。

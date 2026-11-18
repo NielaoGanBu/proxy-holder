@@ -9,7 +9,8 @@
 - **发布只走 GitHub Actions**：合并到 `main` 后，`.github/workflows/deploy.yml` 自动跑测试并通过 SSH 发布到服务器（只在 `app/**`、`requirements.txt`、`deploy/remote-deploy.sh`、`deploy.yml` 变动时触发；也可在 Actions 页手动 `workflow_dispatch`）。
   不要再手动 rsync 代码到服务器，除非线上故障需要紧急处理且用户同意。
 - 发布流程：`remote-deploy.sh prepare` 快照当前版本 → rsync `app/` → `activate` 装依赖、`py_compile`、重启 `subhub`、健康检查；失败自动回滚到快照。
-- 发布只覆盖 `/opt/subhub/app` 和 `requirements.txt`。nginx、systemd 单元、证书、mihomo 二进制、数据库不在发布范围，需要改时在 PR 描述里写清楚手动步骤并征得用户同意后用管理员 SSH 处理。
+- 发布只覆盖 `/opt/subhub/app` 和 `requirements.txt`。nginx、systemd 单元、证书、防火墙、mihomo 二进制、数据库不在发布范围，需要改时在 PR 描述里写清楚手动步骤并征得用户同意后用管理员 SSH 处理。
+- 线上站点在 Cloudflare 后面，用来隐藏源站 IP（做法见 README「放在 Cloudflare 后面」）。不要在仓库、页面、订阅内容或邮件里写出源站 IP，也不要让订阅站和节点共用服务器或域名。应用拿到的 Host 由 nginx 固定，客户端 IP 来自 `CF-Connecting-IP`。
 
 ## 脱敏规则（仓库是私有的，但仍按可公开的标准维护）
 
