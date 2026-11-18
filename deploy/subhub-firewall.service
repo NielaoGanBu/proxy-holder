@@ -1,0 +1,13 @@
+[Unit]
+Description=Allow HTTP(S) to SubHub only from Cloudflare
+Before=nginx.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/subhub/cf-firewall.nft
+ExecStop=/usr/sbin/nft delete table inet subhub_cf
+
+[Install]
+WantedBy=multi-user.target
