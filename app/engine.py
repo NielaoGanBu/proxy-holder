@@ -15,7 +15,8 @@ import links
 
 MIHOMO_API = os.environ.get("SUBHUB_MIHOMO_API", "http://127.0.0.1:9097")
 MIHOMO_DIR = os.environ.get("SUBHUB_MIHOMO_DIR", "/opt/subhub/data/mihomo")
-# Where node checks run from: the main mihomo, then an optional backup used when the main one is
+# Where node checks run from. Every round tests from all of them and the node page shows each one's
+# delay; online status and alerts follow the main mihomo, or the backup when the main one is
 # unreachable or every node fails on it. Labels are shown on the node page and in the event log.
 CHECKERS = [{"api": MIHOMO_API, "label": os.environ.get("SUBHUB_MIHOMO_LABEL", "服务器")}]
 if os.environ.get("SUBHUB_MIHOMO_API_BACKUP"):
@@ -241,9 +242,9 @@ async def _check_round():
     timeout = db.get_int("test_timeout", 5000)
     threshold = max(1, db.get_int("fail_threshold", 3))
     names = [r["name"] for r in rows]
+    replies = await asyncio.gather(*(_delay_all(ck["api"], names, TEST_URL, timeout) for ck in CHECKERS))
     results, used = None, None
-    for ck in CHECKERS:
-        res = await _delay_all(ck["api"], names, TEST_URL, timeout)
+    for ck, res in zip(CHECKERS, replies):
         if res is None:
             continue
         results, used = res, ck
@@ -284,8 +285,11 @@ async def _check_round():
                     status, changed = "down", now
             elif status == "up":
                 status, changed = "warn", now
-        db.x("update node_status set status=?, latency=?, fail_count=?, last_check=?, last_change=?, history=? where key=?",
-             (status, d, fails, now, changed or now, json.dumps(hist), r["key"]))
+        per_checker = {ck["label"]: (res or {}).get(r["name"]) for ck, res in zip(CHECKERS, replies)}
+        db.x("update node_status set status=?, latency=?, fail_count=?, last_check=?, last_change=?, history=?, "
+             "latencies=? where key=?",
+             (status, d, fails, now, changed or now, json.dumps(hist),
+              json.dumps(per_checker, ensure_ascii=False), r["key"]))
     await _alert(went_down, recovered, threshold)
 
 

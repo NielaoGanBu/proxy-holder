@@ -47,7 +47,8 @@ create table if not exists node_status(
   fail_count integer not null default 0,
   last_check integer not null default 0,
   last_change integer not null default 0,
-  history text not null default '[]'
+  history text not null default '[]',
+  latencies text not null default '{}'
 );
 create table if not exists settings(key text primary key, value text not null);
 create table if not exists node_names(key text primary key, name text not null);
@@ -161,6 +162,8 @@ def init():
         x("alter table sources add column chain integer not null default 0")
     if "exclusive" not in cols:
         x("alter table sources add column exclusive integer not null default 0")
+    if "latencies" not in {r["name"] for r in q("pragma table_info(node_status)")}:
+        x("alter table node_status add column latencies text not null default '{}'")
     ucols = {r["name"] for r in q("pragma table_info(users)")}
     if "email" not in ucols:
         x("alter table users add column email text not null default ''")

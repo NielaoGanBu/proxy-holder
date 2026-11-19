@@ -304,6 +304,7 @@ async function viewNodes(view) {
   let filter = { q: "", src: "", st: "" };
   const statsEl = h("div", { class: "stats" });
   const body = h("tbody");
+  const headRow = h("tr");
   const srcSel = h("select", { onchange: (e) => { filter.src = e.target.value; draw(); } });
   const stSel = h("select", { onchange: (e) => { filter.st = e.target.value; draw(); } },
     h("option", { value: "" }, "全部状态"), ...Object.entries(STATUS).map(([k, v]) => h("option", { value: k }, v)));
@@ -322,14 +323,21 @@ async function viewNodes(view) {
       h("div", { class: "row", style: "margin-bottom:12px" }, h("div", { style: "flex:1;min-width:180px" }, search),
         h("div", { style: "width:160px" }, srcSel), h("div", { style: "width:130px" }, stSel)),
       h("div", { class: "table-wrap" }, h("table", null,
-        h("thead", null, h("tr", null, h("th", null, "状态"), h("th", null, "节点"), h("th", { class: "hide-sm" }, "来源"),
-          h("th", { class: "hide-sm" }, "协议"), h("th", null, "延迟"), h("th", { class: "hide-sm" }, "最近 30 次"), h("th", { class: "hide-sm" }, "状态持续"))),
+        h("thead", null, headRow),
         body))));
+  // one delay column per checker, in configured order (main first)
+  const checkerNames = () => (data.checkers && data.checkers.length > 1 ? data.checkers : ["延迟"]);
+  function drawHead() {
+    headRow.replaceChildren(h("th", null, "状态"), h("th", null, "节点"), h("th", { class: "hide-sm" }, "来源"),
+      h("th", { class: "hide-sm" }, "协议"), ...checkerNames().map((c) => h("th", { class: "num" }, c)),
+      h("th", { class: "hide-sm" }, "最近 30 次"), h("th", { class: "hide-sm" }, "状态持续"));
+  }
+  const latCell = (ms) => h("td", { class: "num " + latClass(ms) }, ms ? [String(ms), h("span", { class: "unit" }, " ms")] : "—");
   function draw() {
     const ns = data.nodes.filter((n) => (!filter.q || n.name.toLowerCase().includes(filter.q))
       && (!filter.src || n.source === filter.src) && (!filter.st || n.status === filter.st));
     if (!data.nodes.length) {
-      body.replaceChildren(h("tr", null, h("td", { colspan: 7, class: "empty" },
+      body.replaceChildren(h("tr", null, h("td", { colspan: 6 + checkerNames().length, class: "empty" },
         me.is_admin ? "还没有节点，去「节点来源」添加订阅或节点链接" : "暂无节点")));
       return;
     }
@@ -338,10 +346,10 @@ async function viewNodes(view) {
       h("td", null, h("div", { class: "name-row" }, h("span", { class: "name" }, n.name),
           me.is_admin ? h("button", { class: "icon-btn", title: "重命名", "aria-label": "重命名", onclick: () => renameNode(n) }, "✎") : null),
         n.renamed ? h("div", { class: "muted", style: "font-size:12px" }, "原名：", n.orig) : null,
-        n.server ? h("div", { class: "muted", style: "font-size:12px" }, n.server) : null),
+        n.server ? h("div", { class: "muted addr", style: "font-size:12px" }, n.server) : null),
       h("td", { class: "hide-sm" }, h("span", { class: "tag" }, n.source)),
       h("td", { class: "hide-sm" }, n.type),
-      h("td", { class: "num " + latClass(n.latency) }, n.latency ? `${n.latency} ms` : "—"),
+      ...(checkerNames().length > 1 ? n.latencies.map(latCell) : [latCell(n.latency)]),
       h("td", { class: "hide-sm" }, spark(n.history)),
       h("td", { class: "num muted hide-sm", title: fmtTime(n.last_change) }, n.last_change ? ago(n.last_change).replace("前", "") : "—"))));
   }
@@ -409,8 +417,12 @@ async function viewNodes(view) {
     srcSel.replaceChildren(h("option", { value: "" }, "全部来源"), ...srcs.map((s) => h("option", { value: s }, s)));
     srcSel.value = srcs.includes(cur) ? cur : "";
     meta.textContent = (data.running ? "正在检测… " : "") +
-      `上次检测：${ago(data.last_round)}，每 ${Math.round(data.interval / 60)} 分钟检测一次。延迟是从${data.checker || "服务器"}测到节点的结果。`;
+      `上次检测：${ago(data.last_round)}，每 ${Math.round(data.interval / 60)} 分钟检测一次。` +
+      (checkerNames().length > 1
+        ? `延迟分别是从${data.checkers.join("、")}测到节点的结果，在线状态以${data.checker}为准。`
+        : `延迟是从${data.checker || "服务器"}测到节点的结果。`);
     if (data.mihomo_error && me.is_admin) meta.append(h("span", { class: "err" }, ` 测速内核错误：${data.mihomo_error}`));
+    drawHead();
     draw();
   }
   await load();

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import urllib.parse as up
 
 import httpx
@@ -108,7 +109,7 @@ def two_checkers(monkeypatch):
     for i, n in enumerate("abc"):
         db.x("insert into node_status(key,source_id,name,type,server,status) values(?,?,?,?,?,?)",
              (f"k{i}", 1, n, "ss", "203.0.113.1:1", "up"))
-    main, backup = {"api": "http://main", "label": "上海"}, {"api": "http://backup", "label": "北京（备用）"}
+    main, backup = {"api": "http://main", "label": "上海"}, {"api": "http://backup", "label": "北京"}
     monkeypatch.setattr(engine, "CHECKERS", [main, backup])
     monkeypatch.setitem(engine.state, "checker", "上海")
     replies, used = {}, []
@@ -126,6 +127,10 @@ def _latencies():
     return {r["name"]: r["latency"] for r in db.q("select name, latency from node_status")}
 
 
+def _per_checker():
+    return {r["name"]: json.loads(r["latencies"]) for r in db.q("select name, latencies from node_status")}
+
+
 def _events():
     return [r["message"] for r in db.q("select message from events order by id")]
 
@@ -135,8 +140,9 @@ def test_main_checker_is_used_when_it_works(two_checkers):
     replies["http://main"] = {"a": 10, "b": 20, "c": 30}
     replies["http://backup"] = {"a": 1, "b": 2, "c": 3}
     asyncio.run(engine._check_round())
-    assert used == ["http://main"]
-    assert _latencies() == {"a": 10, "b": 20, "c": 30}
+    assert sorted(used) == ["http://backup", "http://main"]  # both measured every round
+    assert _latencies() == {"a": 10, "b": 20, "c": 30}       # status follows the main checker
+    assert _per_checker()["a"] == {"上海": 10, "北京": 1}
     assert _events() == []
 
 
@@ -144,10 +150,10 @@ def test_backup_is_used_when_main_is_unreachable(two_checkers):
     replies, used = two_checkers
     replies["http://backup"] = {"a": 1, "b": 2, "c": 3}
     asyncio.run(engine._check_round())
-    assert used == ["http://main", "http://backup"]
     assert _latencies() == {"a": 1, "b": 2, "c": 3}
-    assert engine.state["checker"] == "北京（备用）"
-    assert "改用北京（备用）测速" in _events()[-1]
+    assert _per_checker()["a"] == {"上海": None, "北京": 1}
+    assert engine.state["checker"] == "北京"
+    assert "改用北京测速" in _events()[-1]
 
     # main comes back: switch back and say so
     replies["http://main"] = {"a": 10, "b": 20, "c": 30}
@@ -162,7 +168,6 @@ def test_backup_is_used_when_every_node_fails_on_main(two_checkers):
     replies["http://main"] = {}
     replies["http://backup"] = {"a": 1, "b": 2, "c": 3}
     asyncio.run(engine._check_round())
-    assert used == ["http://main", "http://backup"]
     assert _latencies() == {"a": 1, "b": 2, "c": 3}
 
 
