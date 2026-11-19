@@ -1,0 +1,21 @@
+[Unit]
+Description=Babel Host mihomo checker (control API on the tailnet only)
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+
+[Service]
+User=babel-speedcheck
+Group=babel-speedcheck
+ExecStart=/opt/babel-speedcheck/mihomo -d /var/lib/babel-speedcheck -f /var/lib/babel-speedcheck/config.yaml
+# the tailnet address may not exist yet right after boot; keep retrying until it binds
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/babel-speedcheck
+PrivateTmp=true
+MemoryMax=300M
+
+[Install]
+WantedBy=multi-user.target
