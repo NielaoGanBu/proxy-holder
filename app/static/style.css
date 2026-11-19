@@ -28,6 +28,31 @@ code, pre, textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, Con
 .login-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; margin: 0; }
 .login-foot a { text-decoration: none; }
 
+/* invite registration */
+.reg-card { max-width: 420px; gap: 16px; }
+.reg-title { font-size: 18px; margin: 0; }
+.reg-sub { margin: 4px 0 0; font-size: 13px; }
+.reg-step { border: 0; margin: 0; padding: 14px 0 0; min-width: 0; display: grid; gap: 10px; border-top: 1px solid var(--line); transition: opacity .2s; }
+.reg-step legend { float: left; width: 100%; padding: 0; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--text); }
+.reg-step legend + * { clear: both; }
+.reg-step:disabled { opacity: .5; }
+.reg-num { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-weak); color: var(--accent); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.reg-step.done .reg-num { background: var(--ok); color: #fff; font-size: 0; }
+.reg-step.done .reg-num::after { content: "✓"; font-size: 12px; }
+.reg-inline { display: flex; gap: 8px; }
+.reg-inline input { flex: 1; min-width: 0; }
+.reg-step .hint { margin: 0; }
+.hint.ok { color: color-mix(in srgb, var(--ok) 75%, var(--text)); }
+.hint.bad { color: var(--bad); }
+input.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .04em; }
+input[readonly] { background: var(--bg); color: var(--muted); }
+
+/* invite codes */
+.code-text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; letter-spacing: .03em; white-space: nowrap; }
+.invite-big { margin: 4px 0 14px; padding: 16px; border-radius: 10px; background: var(--accent-weak); color: var(--accent); text-align: center; font: 700 24px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .08em; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.card-head h2 { margin: 0; }
+
 /* shell */
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 20px; padding: 0 20px; height: 56px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 16px; white-space: nowrap; }

@@ -52,7 +52,7 @@ function busy(btn, fn) {
     try { await fn(...a); } catch (e) { toast(e.message); } finally { btn.disabled = false; }
   };
 }
-function modal(title, body, onOk, okText = "保存") {
+function modal(title, body, onOk, okText = "保存", { cancel = true } = {}) {
   const close = () => bg.remove();
   const ok = h("button", { class: "btn primary" }, okText);
   ok.addEventListener("click", busy(ok, async () => { if ((await onOk()) !== false) close(); }));
@@ -61,7 +61,7 @@ function modal(title, body, onOk, okText = "保存") {
   const bg = h("div", { class: "modal-bg", onmousedown: (e) => { downOnBg = e.target === bg; },
     onclick: (e) => { if (e.target === bg && downOnBg) close(); } },
     h("div", { class: "modal" }, h("h2", null, title), body,
-      h("div", { class: "actions" }, h("button", { class: "btn", onclick: close }, "取消"), ok)));
+      h("div", { class: "actions" }, cancel ? h("button", { class: "btn", onclick: close }, "取消") : null, ok)));
   document.body.append(bg);
   const first = bg.querySelector("input,textarea,select"); if (first) first.focus();
 }
@@ -103,11 +103,18 @@ let shownRoute = null, routeSeq = 0;
 function showLogin() {
   me = null; clearInterval(refreshTimer);
   routeSeq++; shownRoute = null; $("#view").replaceChildren();
-  $("#app").classList.add("hidden"); $("#login").classList.remove("hidden");
+  $("#app").classList.add("hidden"); showAuthPanel();
+}
+// signed out: #register (optionally #register=CODE from an invite link) shows sign-up, anything else the login form
+function showAuthPanel() {
+  const m = location.hash.match(/^#register(?:=(.*))?$/);
+  $("#login").classList.toggle("hidden", !!m);
+  $("#register").classList.toggle("hidden", !m);
+  if (m) openRegister(m[1] ? decodeURIComponent(m[1]) : "");
 }
 async function boot() {
   try { me = await api("/api/me"); } catch { return showLogin(); }
-  $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+  $("#login").classList.add("hidden"); $("#register").classList.add("hidden"); $("#app").classList.remove("hidden");
   $("#who").textContent = me.username + (me.is_admin ? "（管理员）" : "");
   const nav = $("#nav"); nav.classList.remove("pill-ready");
   nav.replaceChildren(h("span", { class: "nav-pill", "aria-hidden": "true" }),
@@ -202,7 +209,7 @@ function swapPage(next, instant) {
   }
   setTimeout(() => { old.remove(); if (!$(".page.leaving", view)) view.style.minHeight = ""; }, total + 50);
 }
-window.addEventListener("hashchange", () => me && route());
+window.addEventListener("hashchange", () => me ? route() : showAuthPanel());
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
@@ -211,6 +218,84 @@ $("#login-form").addEventListener("submit", async (e) => {
     await api("/api/login", { method: "POST", body: { username: f.get("username"), password: f.get("password") } });
     e.target.reset(); boot();
   } catch (err) { $("#login-err").textContent = err.message; }
+});
+// ---------- invite registration: invite code → email code → account ----------
+const rf = $("#reg-form"), rel = (n) => rf.elements[n];
+const normInvite = (s) => String(s || "").replace(/[\s-]/g, "").toUpperCase();
+let regInvite = "", regTimer = 0;
+function regMsg(sel, text, tone) { const el = $(sel); el.textContent = text; el.className = "hint" + (tone ? " " + tone : ""); }
+function regReset() {
+  regInvite = ""; clearInterval(regTimer);
+  rel("invite").readOnly = false; $("#reg-invite-btn").textContent = "验证";
+  $("#reg-step1").classList.remove("done");
+  $("#reg-step2").disabled = true; $("#reg-step3").disabled = true; $("#reg-submit").disabled = true;
+  const send = $("#reg-send"); send.textContent = "发送验证码"; send.disabled = false;
+  regMsg("#reg-invite-msg", "邀请码由管理员生成，向邀请你的人索取。");
+  regMsg("#reg-mail-msg", "验证邀请码后才能获取邮箱验证码。");
+  $("#reg-err").textContent = "";
+}
+function openRegister(code) {
+  if (code && normInvite(code) !== regInvite) { regReset(); rel("invite").value = code; verifyInvite(); }
+  else if (!regInvite) setTimeout(() => rel("invite").focus(), 0);
+}
+async function verifyInvite() {
+  const btn = $("#reg-invite-btn");
+  if (regInvite) { regReset(); rel("invite").select(); return; } // the button reads 「更换」 once a code is accepted
+  const code = rel("invite").value.trim();
+  if (!code) { regMsg("#reg-invite-msg", "请先填写邀请码", "bad"); rel("invite").focus(); return; }
+  btn.disabled = true;
+  try {
+    await api("/api/register/invite", { method: "POST", body: { invite: code } });
+    regInvite = normInvite(code); rel("invite").readOnly = true; btn.textContent = "更换";
+    $("#reg-step1").classList.add("done"); $("#reg-step2").disabled = false;
+    regMsg("#reg-invite-msg", "邀请码有效，接着验证邮箱。", "ok");
+    regMsg("#reg-mail-msg", "验证码会发到这个邮箱，10 分钟内有效。");
+    rel("email").focus();
+  } catch (e) { regMsg("#reg-invite-msg", e.message, "bad"); rel("invite").focus(); }
+  finally { btn.disabled = false; }
+}
+function regCountdown(sec) {
+  const btn = $("#reg-send"); clearInterval(regTimer); btn.disabled = true;
+  const tick = () => {
+    if (sec <= 0) { clearInterval(regTimer); btn.disabled = false; btn.textContent = "重新发送"; return; }
+    btn.textContent = `重新发送（${sec--}s）`;
+  };
+  tick(); regTimer = setInterval(tick, 1000);
+}
+async function sendRegCode() {
+  const btn = $("#reg-send"), email = rel("email").value.trim();
+  if (!regInvite) return;
+  if (!email || !rel("email").checkValidity()) { regMsg("#reg-mail-msg", "请填写正确的邮箱地址", "bad"); rel("email").focus(); return; }
+  btn.disabled = true;
+  try {
+    const r = await api("/api/register/send-code", { method: "POST", body: { invite: rel("invite").value, email } });
+    regMsg("#reg-mail-msg", `验证码已发到 ${email}，10 分钟内有效。没收到的话看看垃圾邮件。`, "ok");
+    $("#reg-step3").disabled = false; $("#reg-submit").disabled = false;
+    rel("code").focus();
+    regCountdown(r.cooldown || 60);
+  } catch (e) { regMsg("#reg-mail-msg", e.message, "bad"); btn.disabled = false; }
+}
+$("#reg-invite-btn").addEventListener("click", verifyInvite);
+$("#reg-send").addEventListener("click", sendRegCode);
+rel("invite").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); if (!regInvite) verifyInvite(); } });
+rel("email").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); if (!$("#reg-send").disabled) sendRegCode(); } });
+rf.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const err = $("#reg-err"), v = (n) => rel(n).value.trim();
+  const fail = (msg, field) => { err.textContent = msg; if (field) rel(field).focus(); };
+  err.textContent = "";
+  if (!/^\d{6}$/.test(v("code"))) return fail("请填写邮件里的 6 位验证码", "code");
+  if (!v("username")) return fail("请填写用户名", "username");
+  if (rel("password").value.length < 8) return fail("密码至少 8 位", "password");
+  if (rel("password").value !== rel("password2").value) return fail("两次输入的密码不一致", "password2");
+  const btn = $("#reg-submit"); btn.disabled = true;
+  try {
+    await api("/api/register", { method: "POST", body: { invite: rel("invite").value, email: v("email"), code: v("code"),
+      username: v("username"), password: rel("password").value } });
+    rf.reset(); regReset();
+    history.replaceState(null, "", "/app#sub");
+    await boot(); toast("注册成功，欢迎使用 Babel Host");
+  } catch (e2) { err.textContent = e2.message; btn.disabled = false; }
 });
 $("#logout").addEventListener("click", async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); showLogin(); });
 
@@ -509,8 +594,36 @@ async function viewSources(view) {
 }
 
 async function viewUsers(view) {
-  const list = await api("/api/users");
-  const add = h("button", { class: "btn primary" }, "添加用户");
+  const [list, inv] = await Promise.all([api("/api/users"), api("/api/invites")]);
+  const add = h("button", { class: "btn" }, "添加用户");
+  const gen = h("button", { class: "btn primary", onclick: () => newInvite() }, "生成邀请码");
+  const inviteLink = (code) => `${location.origin}/app#register=${code}`;
+  function showInvite(x, title = "分享邀请码") {
+    const link = inviteLink(x.code);
+    modal(title, h("div", { style: "display:grid;gap:12px" },
+      h("div", { class: "invite-big" }, x.code),
+      h("label", null, "注册链接（打开后自动填好邀请码）",
+        h("div", { class: "sub-url" }, h("input", { readonly: true, value: link, onfocus: (e) => e.target.select() }),
+          h("button", { class: "btn primary", type: "button", onclick: () => copy(link) }, "复制链接"))),
+      h("p", { class: "hint", style: "margin:0" }, `可注册 ${x.max_uses} 人（已用 ${x.uses}），`,
+        x.expires_at ? `${fmtTime(x.expires_at)} 前有效。` : "不过期。",
+        "对方先填邀请码，再用邮箱收验证码完成注册，注册出来的是普通用户。")),
+    () => {}, "完成", { cancel: false });
+  }
+  function newInvite() {
+    const days = h("select", null, [["1", "1 天"], ["3", "3 天"], ["7", "7 天"], ["30", "30 天"], ["0", "不过期"]]
+      .map(([v, t]) => h("option", { value: v }, t)));
+    days.value = "7";
+    const f = h("div", { class: "grid2" },
+      h("label", null, "可注册人数", h("input", { name: "max_uses", type: "number", min: 1, max: 100, value: 1 })),
+      h("label", null, "有效期", days),
+      h("div", { class: "span2" }, h("label", null, "备注（可选，只有管理员能看到）", h("input", { name: "note", maxlength: 40, placeholder: "例如：给小王" }))),
+      h("p", { class: "hint span2", style: "margin:0" }, "用邀请码注册的都是普通用户，使用默认分流规则；需要管理员权限的话，注册后在这里设置。"));
+    modal("生成邀请码", f, async () => {
+      const x = await api("/api/invites", { method: "POST", body: { max_uses: +$("[name=max_uses]", f).value, days: +days.value, note: $("[name=note]", f).value } });
+      route(); showInvite(x, "邀请码已生成");
+    }, "生成");
+  }
   add.addEventListener("click", () => {
     const f = h("div", { style: "display:grid;gap:12px" },
       h("label", null, "用户名", h("input", { name: "username", autocomplete: "off" })),
@@ -542,6 +655,7 @@ async function viewUsers(view) {
     const self = u.id === me.id;
     return h("tr", null,
       h("td", null, h("div", { class: "name" }, u.username, u.is_admin ? h("span", { class: "tag", style: "margin-left:6px" }, "管理员") : null),
+        u.email ? h("div", { class: "muted", style: "font-size:12px;word-break:break-all" }, u.email, u.invited_by ? ` · 由 ${u.invited_by} 邀请` : "") : null,
         h("div", { class: "muted", style: "font-size:12px" }, u.custom_rules ? "自定义规则" : "默认规则", u.devices ? ` · ${u.devices} 台客户端` : "")),
       h("td", null, u.enabled ? h("span", { class: "s-up" }, h("span", { class: "dot" }), "正常") : h("span", { class: "s-down" }, h("span", { class: "dot" }), "已停用")),
       h("td", { class: "hide-sm muted" }, ago(u.last_sub_at)),
@@ -553,11 +667,40 @@ async function viewUsers(view) {
         u.custom_rules ? act("清空规则", { reset_rules: true }, `把 ${u.username} 的规则恢复为默认？`) : null,
         self ? null : del)));
   });
+  const ST = { active: ["s-up", "可用"], used: ["s-unknown", "已用完"], expired: ["s-unknown", "已过期"], revoked: ["s-down", "已失效"] };
+  const invRows = inv.invites.map((x) => {
+    const del = h("button", { class: "btn sm danger" }, "删除");
+    del.addEventListener("click", busy(del, async () => {
+      if (!confirm(`删除邀请码 ${x.code}？还没注册的人就不能再用它了，已经注册的账号不受影响。`)) return;
+      await api(`/api/invites/${x.id}`, { method: "DELETE" }); toast("已删除"); route();
+    }));
+    const [cls, label] = ST[x.state] || ["s-unknown", x.state];
+    return h("tr", null,
+      h("td", null, h("div", { class: "code-text" }, x.code),
+        x.note ? h("div", { class: "muted", style: "font-size:12px" }, x.note) : null,
+        x.used_by.length ? h("div", { class: "muted", style: "font-size:12px" }, "已注册：", x.used_by.join("、")) : null),
+      h("td", { class: "hide-sm" }, x.creator || "—"),
+      h("td", { class: "num" }, `${x.uses} / ${x.max_uses}`),
+      h("td", { style: "white-space:nowrap" }, h("span", { class: cls }, h("span", { class: "dot" }), label)),
+      h("td", { class: "hide-sm muted num", title: x.state === "revoked" ? "生成它的管理员已被删除、停用或取消管理员" : null },
+        x.expires_at ? fmtTime(x.expires_at) : "不过期"),
+      h("td", null, h("div", { class: "row" },
+        x.state === "active" ? h("button", { class: "btn sm", onclick: () => showInvite(x) }, "分享") : null, del)));
+  });
   view.replaceChildren(
-    h("div", { class: "head" }, h("div", null, h("h1", null, "用户管理"), h("p", { class: "muted" }, "每个用户有自己的登录账号、分流规则和订阅链接，节点由管理员统一维护。")), add),
+    h("div", { class: "head" }, h("div", null, h("h1", null, "用户管理"), h("p", { class: "muted" }, "每个用户有自己的登录账号、分流规则和订阅链接，节点由管理员统一维护。")),
+      h("div", { class: "row" }, add, gen)),
     h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", null,
       h("thead", null, h("tr", null, h("th", null, "用户"), h("th", null, "状态"), h("th", { class: "hide-sm" }, "上次拉取订阅"), h("th", null, "操作"))),
-      h("tbody", null, rows)))));
+      h("tbody", null, rows)))),
+    h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("div", null, h("h2", null, "邀请码"),
+        h("p", { class: "hint" }, "把邀请码或注册链接发给对方：先填邀请码，才能用邮箱收验证码注册。注册出来的都是普通用户。"))),
+      inv.smtp_ready ? null : h("div", { class: "warns", style: "margin:4px 0 12px" }, "还没有配置发信邮箱，对方收不到注册验证码。先到「系统设置 → 邮件发信」填好 SMTP。"),
+      h("div", { class: "table-wrap" }, h("table", null,
+        h("thead", null, h("tr", null, h("th", null, "邀请码"), h("th", { class: "hide-sm" }, "生成人"), h("th", null, "已注册"),
+          h("th", null, "状态"), h("th", { class: "hide-sm" }, "到期"), h("th", null, "操作"))),
+        h("tbody", null, invRows.length ? invRows : h("tr", null, h("td", { colspan: 6, class: "empty" }, "还没有邀请码，点上方的「生成邀请码」")))))));
 }
 
 async function viewSettings(view) {
@@ -578,13 +721,14 @@ async function viewSettings(view) {
         h("div", { class: "span2" }, inp("test_url", "测速地址")),
         h("label", null, "订阅自动更新间隔（小时）", h("input", { name: "source_refresh_h", type: "number", min: 1, value: Math.round(s.source_refresh / 3600) }))),
       h("div", { class: "row", style: "margin-top:12px;gap:20px" }, chk("notify_recovery", "节点恢复时也发邮件"), chk("hide_offline", "订阅中隐藏已离线的节点"))),
-    h("div", { class: "card" }, h("h2", null, "邮件提醒"),
+    h("div", { class: "card" }, h("h2", null, "邮件发信"),
       h("div", { class: "grid3" },
         inp("smtp_host", "SMTP 服务器", { placeholder: "smtp.qq.com" }), inp("smtp_port", "端口", { type: "number" }), h("label", null, "加密方式", sec),
         inp("smtp_user", "SMTP 用户名", { autocomplete: "off" }),
         h("label", null, "SMTP 密码 / 授权码", h("input", { name: "smtp_pass", type: "password", autocomplete: "new-password", placeholder: s.has_smtp_pass ? "已设置（留空表示不修改）" : "" })),
         inp("smtp_from", "发件人（留空则用 SMTP 用户名）"),
-        h("div", { class: "span2" }, inp("alert_to", "收件邮箱（多个用分号隔开）"))),
+        h("div", { class: "span2" }, inp("alert_to", "管理员收件邮箱（多个用分号隔开）"))),
+      h("p", { class: "hint" }, "节点离线提醒、新用户注册通知发到上面的管理员收件邮箱；注册验证码也用这个 SMTP 发给注册的人。"),
       h("p", { class: "hint" }, "QQ 邮箱 / 163 邮箱需要在邮箱设置里开启 SMTP 并生成「授权码」，这里填授权码而不是登录密码。")),
     h("div", { class: "card" }, h("h2", null, "客户端公告"),
       h("p", { class: "hint", style: "margin:0 0 8px" }, "显示在所有用户的 Babel Host 客户端里，客户端同步时获取，最多 500 字。"), noticeTa),

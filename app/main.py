@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import time
 from contextlib import asynccontextmanager
 from urllib.parse import quote
@@ -89,7 +90,7 @@ def admin_user(u=Depends(current_user)):
 
 
 def public_user(u):
-    return {k: u[k] for k in ("id", "username", "is_admin", "enabled", "created_at", "last_sub_at")}
+    return {k: u[k] for k in ("id", "username", "email", "is_admin", "enabled", "created_at", "last_sub_at")}
 
 
 def base_url(request: Request):
@@ -112,17 +113,30 @@ _fails: dict = {}
 MAX_FAILS, FAIL_WINDOW = 10, 600
 
 
-async def authenticate(request: Request, body: dict):
-    """Check username/password with the per-IP failure limit shared by the web and client logins."""
-    ip = request.headers.get("x-real-ip") or request.client.host
-    now = time.time()
-    recent = [t for t in _fails.get(ip, []) if now - t < FAIL_WINDOW]
+def client_ip(request: Request):
+    return request.headers.get("x-real-ip") or request.client.host
+
+
+def check_fail_limit(ip):
+    """Per-IP limit on failed guesses, shared by logins and invite codes."""
+    recent = [t for t in _fails.get(ip, []) if time.time() - t < FAIL_WINDOW]
     if len(recent) >= MAX_FAILS:
         raise HTTPException(429, "失败次数过多，请 10 分钟后再试")
+    return recent
+
+
+async def record_fail(ip, recent):
+    _fails[ip] = recent + [time.time()]
+    await asyncio.sleep(0.5)
+
+
+async def authenticate(request: Request, body: dict):
+    """Check username/password with the per-IP failure limit shared by the web and client logins."""
+    ip = client_ip(request)
+    recent = check_fail_limit(ip)
     u = db.one("select * from users where username=?", (str(body.get("username", "")).strip(),))
     if not u or not u["enabled"] or not check_pw(str(body.get("password", "")), u["pw_hash"]):
-        _fails[ip] = recent + [now]
-        await asyncio.sleep(0.5)
+        await record_fail(ip, recent)
         raise HTTPException(401, "用户名或密码错误")
     _fails.pop(ip, None)
     return u
@@ -163,6 +177,175 @@ async def change_password(request: Request, body: dict, u=Depends(current_user))
 async def reset_my_token(request: Request, u=Depends(current_user)):
     db.x("update users set token=? where id=?", (db.new_token(), u["id"]))
     return await me(request, db.one("select * from users where id=?", (u["id"],)))
+
+
+# ---------- invite-only registration ----------
+# An admin hands out an invite code; the visitor checks the code, then asks for an email code, then picks a
+# username and password. Registered accounts are always ordinary users.
+
+INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
+INVITE_LEN = 12
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)+$")
+CODE_TTL = 600           # an email code is valid for 10 minutes
+CODE_COOLDOWN = 60       # seconds between two codes to the same address
+CODE_MAX_ATTEMPTS = 5    # wrong guesses before a code is burnt
+HOURLY_PER_EMAIL, HOURLY_PER_IP, HOURLY_PER_INVITE = 5, 10, 20
+ADMIN_MAIL_FOOTER = "你收到这封邮件，是因为这个地址填在 Babel Host「系统设置 → 邮件提醒」的收件邮箱里。"
+_bg_tasks: set = set()
+
+
+def norm_invite(v):
+    return re.sub(r"[\s\-]", "", str(v or "")).upper()[:32]
+
+
+def fmt_invite(code):
+    return "-".join(code[i:i + 4] for i in range(0, len(code), 4))
+
+
+def norm_email(v):
+    email = str(v or "").strip().lower()
+    if len(email) > 254 or not EMAIL_RE.match(email):
+        raise HTTPException(400, "邮箱格式不正确")
+    return email
+
+
+def invite_state(inv, now=None):
+    creator = db.one("select is_admin, enabled from users where id=?", (inv["created_by"],))
+    if not creator or not creator["is_admin"] or not creator["enabled"]:
+        return "revoked"  # the admin who made it was removed or demoted
+    if inv["uses"] >= inv["max_uses"]:
+        return "used"
+    if inv["expires_at"] and inv["expires_at"] <= (now or time.time()):
+        return "expired"
+    return "active"
+
+
+async def usable_invite(request: Request, value):
+    ip = client_ip(request)
+    recent = check_fail_limit(ip)
+    code = norm_invite(value)
+    inv = db.one("select * from invites where code=?", (code,)) if code else None
+    if not inv:
+        await record_fail(ip, recent)
+        raise HTTPException(400, "邀请码不存在，请检查后重新输入")
+    state = invite_state(inv)
+    if state != "active":
+        raise HTTPException(400, {"used": "这个邀请码已经用完了", "expired": "这个邀请码已过期"}.get(state, "这个邀请码已失效"))
+    return inv
+
+
+def _code_hash(email, code):
+    return hmac.new(db.get_setting("secret_key").encode(), f"{email}:{code}".encode(), hashlib.sha256).hexdigest()
+
+
+def _spawn(coro):
+    t = asyncio.create_task(coro)
+    _bg_tasks.add(t)
+    t.add_done_callback(_bg_tasks.discard)
+
+
+@app.post("/api/register/invite")
+async def register_check_invite(request: Request, body: dict):
+    await usable_invite(request, body.get("invite"))
+    return {"ok": True}
+
+
+@app.post("/api/register/send-code")
+async def register_send_code(request: Request, body: dict):
+    inv = await usable_invite(request, body.get("invite"))
+    email = norm_email(body.get("email"))
+    if db.one("select id from users where email=?", (email,)):
+        raise HTTPException(400, "这个邮箱已经注册过账号，直接登录即可")
+    if not mailer.smtp_ready():
+        raise HTTPException(503, "站点还没有配置发信邮箱，暂时无法注册，请联系管理员")
+    now, ip = int(time.time()), client_ip(request)
+    db.x("delete from email_codes where created_at < ?", (now - 86400,))
+    last = db.one("select created_at from email_codes where email=? order by id desc limit 1", (email,))
+    if last and now - last["created_at"] < CODE_COOLDOWN:
+        raise HTTPException(429, f"验证码刚发过，请 {CODE_COOLDOWN - (now - last['created_at'])} 秒后再试")
+    hour = now - 3600
+    for col, val, limit in (("email", email, HOURLY_PER_EMAIL), ("ip", ip, HOURLY_PER_IP),
+                            ("invite_id", inv["id"], HOURLY_PER_INVITE)):
+        if db.one(f"select count(*) n from email_codes where {col}=? and created_at>?", (val, hour))["n"] >= limit:
+            raise HTTPException(429, "获取验证码太频繁，请 1 小时后再试")
+    code = f"{secrets.randbelow(10 ** 6):06d}"
+    cid = db.x("insert into email_codes(email,invite_id,code_hash,ip,expires_at,created_at) values(?,?,?,?,?,?)",
+               (email, inv["id"], _code_hash(email, code), ip, now + CODE_TTL, now))
+    text, html = mailer.render(
+        "验证你的邮箱",
+        "你正在用邀请码注册 Babel Host 账号。在注册页面输入下面的验证码，完成邮箱验证。",
+        preheader=f"验证码 {code}，10 分钟内有效",
+        code=code, code_hint="10 分钟内有效，只能使用一次",
+        note="如果这不是你本人的操作，忽略这封邮件即可；没有验证码，别人无法用这个邮箱完成注册。",
+        footer="你收到这封邮件，是因为有人在 Babel Host 用这个地址申请注册。")
+    try:
+        await mailer.send(f"[Babel Host] 注册验证码：{code}", text, html, to=[email])
+    except Exception as e:
+        db.x("delete from email_codes where id=?", (cid,))
+        db.log_event("error", f"注册验证码发送失败（{email}）：{type(e).__name__}: {e}")
+        raise HTTPException(502, "验证码发送失败，请稍后再试或联系管理员")
+    return {"ok": True, "cooldown": CODE_COOLDOWN, "ttl": CODE_TTL}
+
+
+async def _notify_new_user(u, inv, inviter, base):
+    if not mailer.smtp_ready() or not mailer.admin_recipients():
+        return
+    invite = fmt_invite(inv["code"]) + (f"（{inv['note']}）" if inv["note"] else "")
+    text, html = mailer.render(
+        "有新用户注册",
+        f"{u['username']} 用邀请码注册了 Babel Host 账号，身份是普通用户，使用默认分流规则。",
+        facts=[("用户名", u["username"]), ("邮箱", u["email"]), ("邀请码", invite), ("生成人", inviter),
+               ("注册时间", time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(u["created_at"])))],
+        button=("打开用户管理", f"{base}/app#users"), footer=ADMIN_MAIL_FOOTER)
+    try:
+        await mailer.send(f"[Babel Host] 新用户注册：{u['username']}", text, html)
+    except Exception as e:
+        db.log_event("error", f"新用户注册通知发送失败：{type(e).__name__}: {e}")
+
+
+@app.post("/api/register")
+async def register(request: Request, body: dict):
+    inv = await usable_invite(request, body.get("invite"))
+    email = norm_email(body.get("email"))
+    name = str(body.get("username", "")).strip()
+    if not USERNAME_RE.match(name):
+        raise HTTPException(400, "用户名 2-32 位，只能包含字母、数字、中文、_ . -")
+    if db.one("select id from users where username=?", (name,)):
+        raise HTTPException(400, "这个用户名已被占用，换一个吧")
+    validate_new_password(body.get("password"))
+    if db.one("select id from users where email=?", (email,)):
+        raise HTTPException(400, "这个邮箱已经注册过账号，直接登录即可")
+    now = int(time.time())
+    row = db.one("select * from email_codes where email=? and used=0 order by id desc limit 1", (email,))
+    if not row or row["invite_id"] != inv["id"] or row["expires_at"] <= now:
+        raise HTTPException(400, "验证码已失效，请重新获取")
+    if row["attempts"] >= CODE_MAX_ATTEMPTS:
+        raise HTTPException(400, "验证码输错次数过多，请重新获取")
+    code = re.sub(r"\s", "", str(body.get("code", "")))
+    if not hmac.compare_digest(_code_hash(email, code), row["code_hash"]):
+        db.x("update email_codes set attempts=attempts+1 where id=?", (row["id"],))
+        left = CODE_MAX_ATTEMPTS - row["attempts"] - 1
+        raise HTTPException(400, f"验证码不正确，还可以再试 {left} 次" if left > 0 else "验证码不正确，请重新获取")
+    pw_hash = hash_pw(body["password"])
+    if not db.xc("update email_codes set used=1 where id=? and used=0", (row["id"],)):
+        raise HTTPException(400, "验证码已失效，请重新获取")
+    if not db.xc("update invites set uses=uses+1 where id=? and uses<max_uses and (expires_at=0 or expires_at>?)",
+                 (inv["id"], now)):
+        raise HTTPException(400, "这个邀请码刚刚被用完了")
+    try:
+        uid = db.x("insert into users(username,pw_hash,is_admin,enabled,token,created_at,email,invited_by,invite_id) "
+                   "values(?,?,0,1,?,?,?,?,?)", (name, pw_hash, db.new_token(), now, email, inv["created_by"], inv["id"]))
+    except sqlite3.IntegrityError:
+        db.x("update invites set uses=uses-1 where id=?", (inv["id"],))
+        raise HTTPException(400, "用户名或邮箱刚刚被占用，换一个再试")
+    u = db.one("select * from users where id=?", (uid,))
+    creator = db.one("select username from users where id=?", (inv["created_by"],))
+    inviter = creator["username"] if creator else "?"
+    db.log_event("info", f"新用户注册：{name}（{email}），邀请码 {fmt_invite(inv['code'])}，由 {inviter} 生成")
+    _spawn(_notify_new_user(u, inv, inviter, base_url(request)))
+    request.session.clear()
+    request.session.update({"uid": u["id"], "pwv": u["pw_hash"][-16:]})
+    return public_user(u)
 
 
 # ---------- native client (Babel Host app) ----------
@@ -520,9 +703,12 @@ async def delete_source(sid: int, u=Depends(admin_user)):
 @app.get("/api/users")
 async def list_users(request: Request, u=Depends(admin_user)):
     devices = {r["user_id"]: r["n"] for r in db.q("select user_id, count(*) n from client_devices group by user_id")}
+    users = db.q("select * from users order by id")
+    names = {x["id"]: x["username"] for x in users}
     return [{**public_user(x), "sub_url": f"{base_url(request)}/s/{x['token']}",
-             "custom_rules": bool(x["override"]), "devices": devices.get(x["id"], 0)}
-            for x in db.q("select * from users order by id")]
+             "custom_rules": bool(x["override"]), "devices": devices.get(x["id"], 0),
+             "invited_by": names.get(x["invited_by"], "") if x["invited_by"] else ""}
+            for x in users]
 
 
 @app.post("/api/users")
@@ -566,6 +752,57 @@ async def delete_user(uid: int, u=Depends(admin_user)):
         raise HTTPException(400, "不能删除自己")
     db.x("delete from users where id=?", (uid,))
     db.x("delete from client_devices where user_id=?", (uid,))
+    return {"ok": True}
+
+
+# ---------- admin: invites ----------
+
+def _invite_out(inv, now):
+    return {"id": inv["id"], "code": fmt_invite(inv["code"]), "note": inv["note"], "max_uses": inv["max_uses"],
+            "uses": inv["uses"], "expires_at": inv["expires_at"], "created_at": inv["created_at"],
+            "creator": inv.get("creator") or "", "state": invite_state(inv, now),
+            "used_by": [r["username"] for r in db.q("select username from users where invite_id=? order by id", (inv["id"],))]}
+
+
+@app.get("/api/invites")
+async def list_invites(u=Depends(admin_user)):
+    now = time.time()
+    rows = db.q("select i.*, u.username creator from invites i left join users u on u.id=i.created_by "
+                "order by i.id desc limit 200")
+    return {"invites": [_invite_out(r, now) for r in rows], "smtp_ready": mailer.smtp_ready()}
+
+
+@app.post("/api/invites")
+async def create_invite(body: dict, u=Depends(admin_user)):
+    try:
+        max_uses, days = int(body.get("max_uses", 1)), int(body.get("days", 7))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "可注册人数和有效期必须是数字")
+    if not 1 <= max_uses <= 100:
+        raise HTTPException(400, "可注册人数在 1 到 100 之间")
+    if not 0 <= days <= 365:
+        raise HTTPException(400, "有效期在 0 到 365 天之间（0 表示不过期）")
+    note = _clip(body.get("note"), 40)
+    now = int(time.time())
+    for _ in range(5):
+        code = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(INVITE_LEN))
+        try:
+            iid = db.x("insert into invites(code,created_by,note,max_uses,expires_at,created_at) values(?,?,?,?,?,?)",
+                       (code, u["id"], note, max_uses, now + days * 86400 if days else 0, now))
+            break
+        except sqlite3.IntegrityError:
+            continue
+    else:
+        raise HTTPException(500, "生成邀请码失败，请重试")
+    db.log_event("info", f"{u['username']} 生成了邀请码 {fmt_invite(code)}（{max_uses} 人）")
+    return _invite_out({**db.one("select * from invites where id=?", (iid,)), "creator": u["username"]}, now)
+
+
+@app.delete("/api/invites/{iid}")
+async def delete_invite(iid: int, u=Depends(admin_user)):
+    if not db.one("select id from invites where id=?", (iid,)):
+        raise HTTPException(404, "邀请码不存在")
+    db.x("delete from invites where id=?", (iid,))
     return {"ok": True}
 
 
@@ -624,7 +861,13 @@ async def put_settings(body: dict, u=Depends(admin_user)):
 @app.post("/api/settings/test-email")
 async def test_email(u=Depends(admin_user)):
     try:
-        await mailer.send("[Babel Host] 测试邮件", "这是一封测试邮件。收到说明节点离线提醒可以正常发送。")
+        text, html = mailer.render(
+            "发信配置正常",
+            "收到这封邮件，说明 SMTP 设置可用：节点离线提醒、新用户注册通知和注册验证码都会通过它发送。",
+            facts=[("SMTP 服务器", db.get_setting("smtp_host")), ("发送人", u["username"]),
+                   ("发送时间", time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()))],
+            footer=ADMIN_MAIL_FOOTER)
+        await mailer.send("[Babel Host] 测试邮件", text, html)
     except Exception as e:
         raise HTTPException(400, f"发送失败：{type(e).__name__}: {e}")
     return {"ok": True}
