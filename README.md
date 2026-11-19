@@ -152,7 +152,7 @@ nginx -t && systemctl reload nginx
 
 1. 管理员登录 `/app`，在「节点来源」添加机场订阅或节点链接。
 2. 「系统设置」：
-   - 调整检测间隔、失败阈值、测速地址；
+   - 调整检测间隔、失败阈值、单次超时；
    - 填写 SMTP 和收件邮箱，点「发送测试邮件」确认（QQ / 163 邮箱要用授权码，不是登录密码）；
    - 按需修改「普通用户的默认分流规则」和「管理员的默认分流规则」（后者留空则和普通用户相同）。
 3. 「用户管理」添加用户，可设为管理员、重置密码、重置订阅链接或恢复默认规则。
@@ -258,6 +258,9 @@ SUBHUB_DB=/tmp/subhub-dev.db SUBHUB_NO_LOOP=1 SUBHUB_MIHOMO_API=http://127.0.0.1
 | `SUBHUB_DB` | `/opt/subhub/data/subhub.db` |
 | `SUBHUB_MIHOMO_API` | `http://127.0.0.1:9097` |
 | `SUBHUB_MIHOMO_DIR` | `/opt/subhub/data/mihomo` |
+| `SUBHUB_MIHOMO_LABEL` | `服务器`，测速点名称，显示在节点页和日志里 |
+| `SUBHUB_MIHOMO_API_BACKUP` | 不设置。备用测速点的 mihomo 控制 API；主测速点连不上、或本轮所有节点都失败时改用它测，网站同步节点时也会给它下发配置 |
+| `SUBHUB_MIHOMO_BACKUP_LABEL` | `备用测速点`，备用测速点名称 |
 | `SUBHUB_NO_LOOP` | 设置后不启动后台检测循环（调试、演示用） |
 | `SUBHUB_DOWNLOAD_DIR` | `/opt/subhub/downloads`，客户端安装包和 `manifest.json` |
 
