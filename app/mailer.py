@@ -32,9 +32,11 @@ _DARK_CSS = """@media (prefers-color-scheme: dark) {
   .bh-soft { background:#1d2431 !important; }
   .bh-tile { background:#1a2440 !important; border-color:#2f3f66 !important; color:#9db8ff !important; }
 }
-@media (max-width:600px) {
-  .bh-pad { padding-left:22px !important; padding-right:22px !important; }
-  .bh-tile { width:38px !important; height:50px !important; font-size:24px !important; }
+@media (max-width:480px) {
+  .bh-outer { padding:16px 8px !important; }
+  .bh-pad { padding-left:20px !important; padding-right:20px !important; }
+  .bh-h1 { font-size:21px !important; }
+  .bh-tile { height:50px !important; font-size:24px !important; }
 }"""
 
 
@@ -78,10 +80,18 @@ def render(title, intro="", *, tone="info", preheader="", code=None, code_hint="
     if intro:
         p.append(f'<p class="bh-muted" style="margin:0;font-size:15px;line-height:1.75;color:{MUTED}">{e(intro)}</p>')
     if code:
-        tiles = '<td style="width:8px"></td>'.join(
-            f'<td class="bh-tile" align="center" style="width:46px;height:58px;background:#f3f6fd;border:1px solid #d4def3;'
-            f'border-radius:10px;font-family:{MONO};font-size:28px;font-weight:700;color:#1d4bc4">{e(d)}</td>' for d in code)
-        p.append(f'<table {_T} align="center" style="margin:26px auto 0"><tr>{tiles}</tr></table>')
+        # Fluid tiles in two groups of three: percentage widths keep them inside narrow phone screens even in
+        # mail apps that drop the <style> block, and the wider middle gap makes the code easier to read.
+        tile = (f'<td class="bh-tile" width="14%" align="center" style="width:14%;height:56px;background:#f3f6fd;border:1px solid #d4def3;'
+                f'border-radius:10px;font-family:{MONO};font-size:26px;line-height:1;font-weight:700;color:#1d4bc4">{{}}</td>')
+        gap = '<td width="{0}%" style="width:{0}%;font-size:0;line-height:0">&nbsp;</td>'
+        cells = []
+        for i, d in enumerate(code):
+            if i:
+                cells.append(gap.format(6 if i == len(code) // 2 else 2.5))
+            cells.append(tile.format(e(d)))
+        p.append(f'<table {_T} width="100%" align="center" style="max-width:360px;margin:26px auto 0;table-layout:fixed">'
+                 f'<tr>{"".join(cells)}</tr></table>')
         if code_hint:
             p.append(f'<p class="bh-muted" style="margin:12px 0 0;font-size:13px;color:{MUTED};text-align:center">{e(code_hint)}</p>')
     if facts:
@@ -127,16 +137,16 @@ def render(title, intro="", *, tone="info", preheader="", code=None, code_hint="
 <body class="bh-page" style="margin:0;padding:0;background:{PAGE};-webkit-text-size-adjust:100%">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">{e(preheader or intro or title)}</div>
 <table {_T} width="100%" class="bh-page" style="background:{PAGE}">
-<tr><td align="center" style="padding:32px 12px;font-family:{FONT}">
+<tr><td class="bh-outer" align="center" style="padding:32px 12px;font-family:{FONT}">
 <table {_T} width="100%" style="max-width:560px">
-<tr><td class="bh-pad" style="background:{head[0]};background-image:linear-gradient(135deg,{head[0]},{head[1]});border-radius:16px 16px 0 0;padding:26px 32px 28px">
+<tr><td class="bh-pad" style="background:{head[0]};background-image:linear-gradient(135deg,{head[0]},{head[1]});border-radius:16px 16px 0 0;padding:26px 28px 28px">
   <table {_T}><tr>
     <td style="padding-right:10px"><img src="cid:{LOGO_CID}" width="30" height="30" alt="" style="display:block;border:2px solid rgba(255,255,255,.45);border-radius:8px"></td>
     <td style="font-size:14px;font-weight:600;color:#ffffff">{BRAND}</td>
   </tr></table>
-  <h1 style="margin:22px 0 0;font-size:24px;line-height:1.3;font-weight:700;color:#ffffff">{e(title)}</h1>
+  <h1 class="bh-h1" style="margin:22px 0 0;font-size:24px;line-height:1.3;font-weight:700;color:#ffffff">{e(title)}</h1>
 </td></tr>
-<tr><td class="bh-card bh-pad" style="background:{PANEL};border-radius:0 0 16px 16px;padding:28px 32px 32px">
+<tr><td class="bh-card bh-pad" style="background:{PANEL};border-radius:0 0 16px 16px;padding:28px 28px 32px">
 {chr(10).join(p)}
 </td></tr>
 <tr><td class="bh-muted" align="center" style="padding:20px 16px 0;font-size:12px;line-height:1.7;color:#7a8396">
