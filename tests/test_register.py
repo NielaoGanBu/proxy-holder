@@ -282,6 +282,14 @@ def test_render_escapes_and_builds_both_parts():
     assert "验证码：123456" in text and "用户名：<script>" in text and "✗  节点<1>  来源  离线" in text
 
 
+def test_render_header_colour_follows_tone():
+    assert mailer.HEADER["info"][0] in mailer.render("t")[1]
+    assert mailer.HEADER["bad"][0] in mailer.render("t", tone="bad")[1]
+    assert mailer.HEADER["ok"][0] in mailer.render("t", tone="ok")[1]
+    # the code is split into one tile per digit
+    assert mailer.render("t", code="482915")[1].count('class="bh-tile"') == 6
+
+
 def test_logo_is_embedded_inline(monkeypatch):
     msgs = []
 

@@ -256,8 +256,8 @@ async def _alert(went_down, recovered, threshold):
         else "下面这些节点重新通过了检测。",
         facts=[("当前在线", f"{total['up'] or 0} / {total['n']} 个节点"),
                ("检测时间", time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()))],
-        sections=sections,
-        footer="你收到这封邮件，是因为这个地址填在 Babel Host「系统设置 → 邮件提醒」的收件邮箱里。")
+        sections=sections, tone="bad" if went_down else "ok",
+        footer="你收到这封邮件，是因为这个地址填在 Babel Host「系统设置 → 邮件发信」的管理员收件邮箱里。")
     subject = f"[Babel Host] {title}"
     for r in went_down:
         db.log_event("error", f"节点离线：{r['name']}")
