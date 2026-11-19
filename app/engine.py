@@ -18,6 +18,7 @@ MIHOMO_DIR = os.environ.get("SUBHUB_MIHOMO_DIR", "/opt/subhub/data/mihomo")
 ALL_GROUP = "__SUBHUB_ALL__"
 FETCH_UA = "clash.meta/1.19 mihomo/1.19 SubHub"
 HISTORY_LEN = 60
+TARGET_WINDOW = 30
 
 _check_lock = asyncio.Lock()
 _sync_lock = asyncio.Lock()
@@ -183,6 +184,7 @@ async def check_round():
         state["running"] = True
         try:
             await _check_round()
+            await _check_targets()
         finally:
             state["running"] = False
             state["last_round"] = int(time.time())
@@ -228,6 +230,54 @@ async def _check_round():
         db.x("update node_status set status=?, latency=?, fail_count=?, last_check=?, last_change=?, history=? where key=?",
              (status, d, fails, now, changed or now, json.dumps(hist), r["key"]))
     await _alert(went_down, recovered, threshold)
+
+
+async def _check_targets():
+    targets = {key: url for key in db.TARGET_URLS if (url := db.get_setting(key))}
+    if not targets:
+        return
+    timeout = db.get_int("test_timeout", 5000)
+    group_url = f"{MIHOMO_API}/group/{up.quote(ALL_GROUP, safe='')}"
+    # Keep the controller's group membership stable while measuring its nodes.
+    async with _sync_lock, httpx.AsyncClient(timeout=timeout / 1000 + 5, headers=_headers()) as client:
+        rows = db.q("select key,name,target_checks from node_status")
+        if not rows:
+            return
+        names = {row["name"] for row in rows}
+        try:
+            group = (await client.get(group_url)).raise_for_status().json()
+            if not isinstance(group, dict) or set(group.get("all") or []) != names:
+                return
+        except (httpx.HTTPError, ValueError):
+            return
+
+        checks = {row["key"]: db.loads(row["target_checks"], {}) for row in rows}
+        changed = False
+        for key, url in targets.items():
+            try:
+                r = await client.get(group_url + "/delay", params={"url": url, "timeout": timeout})
+                data = r.json()
+                if r.status_code == 504 and data == {"message": "get delay: all proxies timeout"}:
+                    data = {}
+                else:
+                    r.raise_for_status()
+                if not isinstance(data, dict) or not data.keys() <= names:
+                    continue
+            except (httpx.HTTPError, ValueError):
+                continue
+            changed = True
+            now = int(time.time())
+            for row in rows:
+                metrics = checks[row["key"]]
+                old = metrics.get(key, {})
+                history = old["samples"] if old.get("url") == url else []
+                delay = data.get(row["name"])
+                sample = delay if type(delay) is int and delay > 0 else 0
+                metrics[key] = {"url": url, "checked_at": now, "samples": (history + [sample])[-TARGET_WINDOW:]}
+
+        if changed:
+            for key, metrics in checks.items():
+                db.x("update node_status set target_checks=? where key=?", (json.dumps(metrics), key))
 
 
 async def _alert(went_down, recovered, threshold):

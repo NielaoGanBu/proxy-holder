@@ -215,6 +215,12 @@ $("#login-form").addEventListener("submit", async (e) => {
 $("#logout").addEventListener("click", async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); showLogin(); });
 
 // ---------- views ----------
+const CARRIER_TARGETS = [
+  ["telecom_target_url", "电信目标"],
+  ["unicom_target_url", "联通目标"],
+  ["mobile_target_url", "移动目标"],
+];
+
 async function viewNodes(view) {
   let filter = { q: "", src: "", st: "" };
   const statsEl = h("div", { class: "stats" });
@@ -236,21 +242,36 @@ async function viewNodes(view) {
     h("div", { class: "card" },
       h("div", { class: "row", style: "margin-bottom:12px" }, h("div", { style: "flex:1;min-width:180px" }, search),
         h("div", { style: "width:160px" }, srcSel), h("div", { style: "width:130px" }, stSel)),
-      h("div", { class: "table-wrap" }, h("table", null,
-        h("thead", null, h("tr", null, h("th", null, "状态"), h("th", null, "节点"), h("th", { class: "hide-sm" }, "来源"),
-          h("th", { class: "hide-sm" }, "协议"), h("th", null, "延迟"), h("th", { class: "hide-sm" }, "最近 30 次"), h("th", { class: "hide-sm" }, "状态持续"))),
+      h("p", { class: "hint target-note" }, "三网目标由测速服务器经节点访问。显示成功样本的中位延迟及最近 30 次的 HTTPS 探测失败率。"),
+      h("div", { class: "table-wrap", tabindex: 0, role: "region", "aria-label": "节点延迟与三网目标测速" }, h("table", null,
+        h("thead", null, h("tr", null, h("th", null, "状态"), h("th", { class: "node-name" }, "节点"), h("th", { class: "hide-sm" }, "来源"),
+          h("th", { class: "hide-sm" }, "协议"), h("th", null, "延迟"), h("th", { class: "hide-sm" }, "最近 30 次"),
+          ...CARRIER_TARGETS.map(([, label]) => h("th", { scope: "col" }, label)),
+          h("th", { class: "hide-sm" }, "状态持续"))),
         body))));
+  function targetCell(node, key) {
+    const metric = node.target_metrics?.[key];
+    if (!metric) {
+      const label = data.enabled_targets?.includes(key) ? "待检测" : "未配置";
+      return h("td", { class: "num muted" }, label);
+    }
+    const rate = Number((100 * metric.failed / metric.total).toFixed(1));
+    return h("td", { class: "num target-metric", title: `最后采样：${fmtTime(metric.checked_at)}` },
+      h("div", null, metric.latency == null ? "—" : `${metric.latency} ms`),
+      h("div", { class: "muted" }, `失败 ${metric.failed}/${metric.total}（${rate}%）`));
+  }
   function draw() {
     const ns = data.nodes.filter((n) => (!filter.q || n.name.toLowerCase().includes(filter.q))
       && (!filter.src || n.source === filter.src) && (!filter.st || n.status === filter.st));
-    if (!data.nodes.length) {
-      body.replaceChildren(h("tr", null, h("td", { colspan: 7, class: "empty" },
-        me.is_admin ? "还没有节点，去「节点来源」添加订阅或节点链接" : "暂无节点")));
+    if (!ns.length) {
+      const empty = data.nodes.length ? "没有符合筛选条件的节点"
+        : me.is_admin ? "还没有节点，去「节点来源」添加订阅或节点链接" : "暂无节点";
+      body.replaceChildren(h("tr", null, h("td", { colspan: 7 + CARRIER_TARGETS.length, class: "empty" }, empty)));
       return;
     }
     body.replaceChildren(...ns.map((n) => h("tr", null,
       h("td", { class: `s-${n.status}`, style: "white-space:nowrap" }, h("span", { class: "dot" }), STATUS[n.status] || n.status),
-      h("td", null, h("div", { class: "name-row" }, h("span", { class: "name" }, n.name),
+      h("td", { class: "node-name" }, h("div", { class: "name-row" }, h("span", { class: "name" }, n.name),
           me.is_admin ? h("button", { class: "icon-btn", title: "重命名", "aria-label": "重命名", onclick: () => renameNode(n) }, "✎") : null),
         n.renamed ? h("div", { class: "muted", style: "font-size:12px" }, "原名：", n.orig) : null,
         n.server ? h("div", { class: "muted", style: "font-size:12px" }, n.server) : null),
@@ -258,6 +279,7 @@ async function viewNodes(view) {
       h("td", { class: "hide-sm" }, n.type),
       h("td", { class: "num " + latClass(n.latency) }, n.latency ? `${n.latency} ms` : "—"),
       h("td", { class: "hide-sm" }, spark(n.history)),
+      ...CARRIER_TARGETS.map(([key]) => targetCell(n, key)),
       h("td", { class: "num muted hide-sm", title: fmtTime(n.last_change) }, n.last_change ? ago(n.last_change).replace("前", "") : "—"))));
   }
   function orderNodes() {
@@ -578,6 +600,9 @@ async function viewSettings(view) {
         h("div", { class: "span2" }, inp("test_url", "测速地址")),
         h("label", null, "订阅自动更新间隔（小时）", h("input", { name: "source_refresh_h", type: "number", min: 1, value: Math.round(s.source_refresh / 3600) }))),
       h("div", { class: "row", style: "margin-top:12px;gap:20px" }, chk("notify_recovery", "节点恢复时也发邮件"), chk("hide_offline", "订阅中隐藏已离线的节点"))),
+    h("div", { class: "card" }, h("h2", null, "三网测速目标"),
+      h("div", { class: "grid3" }, CARRIER_TARGETS.map(([key, label]) => inp(key, label, { type: "url" }))),
+      h("p", { class: "hint" }, "填写 HTTPS 地址，留空可停测该目标。三网结果仅用于展示，不影响节点状态或邮件提醒。")),
     h("div", { class: "card" }, h("h2", null, "邮件提醒"),
       h("div", { class: "grid3" },
         inp("smtp_host", "SMTP 服务器", { placeholder: "smtp.qq.com" }), inp("smtp_port", "端口", { type: "number" }), h("label", null, "加密方式", sec),
@@ -599,6 +624,7 @@ async function viewSettings(view) {
     const body = {
       check_interval: Math.max(1, +v("check_interval_min")) * 60, fail_threshold: v("fail_threshold"), test_timeout: v("test_timeout"),
       test_url: v("test_url"), source_refresh: Math.max(1, +v("source_refresh_h")) * 3600,
+      ...Object.fromEntries(CARRIER_TARGETS.map(([key]) => [key, v(key)])),
       notify_recovery: form.elements.notify_recovery.checked ? 1 : 0, hide_offline: form.elements.hide_offline.checked ? 1 : 0,
       smtp_host: v("smtp_host"), smtp_port: v("smtp_port"), smtp_security: v("smtp_security"), smtp_user: v("smtp_user"),
       smtp_pass: v("smtp_pass"), smtp_from: v("smtp_from"), alert_to: v("alert_to"), default_override: v("default_override"),

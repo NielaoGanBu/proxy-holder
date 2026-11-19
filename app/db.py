@@ -47,7 +47,8 @@ create table if not exists node_status(
   fail_count integer not null default 0,
   last_check integer not null default 0,
   last_change integer not null default 0,
-  history text not null default '[]'
+  history text not null default '[]',
+  target_checks text not null default '{}'
 );
 create table if not exists settings(key text primary key, value text not null);
 create table if not exists node_names(key text primary key, name text not null);
@@ -71,7 +72,14 @@ create table if not exists client_devices(
 create index if not exists client_devices_user on client_devices(user_id);
 """
 
+TARGET_URLS = {
+    "telecom_target_url": "https://www.189.cn/favicon.ico",
+    "unicom_target_url": "https://www.10010.com/favicon.ico",
+    "mobile_target_url": "https://www.10086.cn/",
+}
+
 DEFAULT_SETTINGS = {
+    **TARGET_URLS,
     "check_interval": "300",
     "fail_threshold": "3",
     "test_url": "https://www.gstatic.com/generate_204",
@@ -131,6 +139,8 @@ def init():
         x("alter table sources add column chain integer not null default 0")
     if "exclusive" not in cols:
         x("alter table sources add column exclusive integer not null default 0")
+    if "target_checks" not in {r["name"] for r in q("pragma table_info(node_status)")}:
+        x("alter table node_status add column target_checks text not null default '{}'")
     for k, v in DEFAULT_SETTINGS.items():
         x("insert or ignore into settings(key,value) values(?,?)", (k, v))
     x("insert or ignore into settings(key,value) values('secret_key',?)", (secrets.token_urlsafe(48),))

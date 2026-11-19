@@ -1,0 +1,10 @@
+[Unit]
+Description=Check whether the remote checker needs its nodes restored
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=45s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
