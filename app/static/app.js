@@ -608,7 +608,7 @@ async function viewSettings(view) {
     catch (err) { toast(err.message); }
   });
   view.replaceChildren(h("div", { class: "head" }, h("div", null, h("h1", null, "系统设置"))), form);
-  const tm = $("#test-mail");
+  const tm = $("#test-mail", view);
   tm.addEventListener("click", busy(tm, async () => { await api("/api/settings/test-email", { method: "POST" }); toast("测试邮件已发送，请查收"); }));
 }
 
