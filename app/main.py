@@ -190,7 +190,7 @@ CODE_TTL = 600           # an email code is valid for 10 minutes
 CODE_COOLDOWN = 60       # seconds between two codes to the same address
 CODE_MAX_ATTEMPTS = 5    # wrong guesses before a code is burnt
 HOURLY_PER_EMAIL, HOURLY_PER_IP, HOURLY_PER_INVITE = 5, 10, 20
-ADMIN_MAIL_FOOTER = "你收到这封邮件，是因为这个地址填在 Babel Host「系统设置 → 邮件提醒」的收件邮箱里。"
+ADMIN_MAIL_FOOTER = "你收到这封邮件，是因为这个地址填在 Babel Host「系统设置 → 邮件发信」的管理员收件邮箱里。"
 _bg_tasks: set = set()
 
 
