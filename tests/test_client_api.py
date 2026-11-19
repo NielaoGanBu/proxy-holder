@@ -281,3 +281,22 @@ def test_download_symlink_out_of_dir_blocked(client, tmp_path):
     (tmp_path / "secret.txt").write_text("outside")
     (d / "link.apk").symlink_to(tmp_path / "secret.txt")
     assert client.get("/download/link.apk").status_code == 404
+
+
+# ---------- node page ----------
+
+def test_nodes_show_each_checker_in_order(client, monkeypatch):
+    import engine
+    monkeypatch.setattr(engine, "CHECKERS", [{"api": "http://main", "label": "上海"},
+                                             {"api": "http://backup", "label": "北京"}])
+    monkeypatch.setattr(main.engine, "current_nodes", lambda: [])
+    db.x("insert into node_status(key,source_id,name,type,server,status,latency,latencies) values(?,?,?,?,?,?,?,?)",
+         ("k1", 1, "a", "ss", "203.0.113.1:1", "up", 120, json.dumps({"北京": 95, "上海": 120})))
+    db.x("insert into node_status(key,source_id,name,type,server,status,latency) values(?,?,?,?,?,?,?)",
+         ("k2", 1, "b", "ss", "203.0.113.2:1", "up", 200))  # not re-checked since the upgrade
+    add_user(is_admin=1)
+    web_login(client)
+    body = client.get("/api/nodes").json()
+    assert body["checkers"] == ["上海", "北京"]
+    by_name = {n["name"]: n["latencies"] for n in body["nodes"]}
+    assert by_name == {"a": [120, 95], "b": [200, None]}

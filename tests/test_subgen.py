@@ -61,6 +61,17 @@ def test_default_override_is_valid():
     assert subgen.validate(build(subgen.DEFAULT_OVERRIDE)) == []
 
 
+def test_default_rules_send_webrtc_through_the_proxy_before_domestic_rules():
+    rules = build(subgen.DEFAULT_OVERRIDE)["rules"]
+    first_domestic = rules.index("RULE-SET,cn,DIRECT")
+    for rule in ("DOMAIN-KEYWORD,stun,节点选择",
+                 "AND,((NETWORK,UDP),(DST-PORT,3478)),节点选择",
+                 "AND,((NETWORK,UDP),(DST-PORT,19302)),节点选择",
+                 "DOMAIN-SUFFIX,browserleaks.com,节点选择"):
+        assert rules.index(rule) < first_domestic
+    assert rules.index("RULE-SET,private,DIRECT") < rules.index("DOMAIN-KEYWORD,stun,节点选择")
+
+
 @pytest.mark.parametrize("bad", ["- just a list", "rules: notalist", "rule-providers: [1]", "a: [unclosed"])
 def test_bad_overrides_rejected(bad):
     with pytest.raises(subgen.OverrideError):

@@ -1,4 +1,10 @@
 /* Babel Host 展示首页 —— 颜色、字体、圆角与控制台（style.css）同一套 */
+/* 大标题用思源宋体 Black，只含首页标题用到的字。改了标题文案要跑 scripts/build_display_font.py，
+   再把这里和 home.html 里预加载链接的 ?v=N 一起加一 */
+@font-face {
+  font-family: "Babel Display"; font-weight: 900; font-style: normal; font-display: swap;
+  src: url("/static/fonts/noto-serif-sc-black.woff2?v=1") format("woff2");
+}
 :root {
   --bg: #f5f6f8; --panel: #ffffff; --text: #1d2129; --muted: #555c69; --line: #e5e7eb;
   --accent: #2f6fed; --accent-weak: #e8f0fe; --ok: #16a34a; --warn: #d97706; --bad: #dc2626; --idle: #9ca3af;
@@ -8,6 +14,7 @@
   --radius: 10px;
   --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --display: "Babel Display", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", serif;
   --wrap: 1180px; --gut: 24px;
   color-scheme: light;
 }
@@ -70,7 +77,8 @@ code { font-family: var(--mono); }
   background-image: radial-gradient(var(--dot) 1px, transparent 1.3px); background-size: 22px 22px;
   -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, #000 20%, transparent 75%); mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, #000 20%, transparent 75%); }
 .hero-copy { text-align: center; max-width: 980px; margin: 0 auto; position: relative; z-index: 2; }
-.hero-title { font-size: clamp(34px, min(6.6vw, 10vh), 100px); line-height: 1.06; letter-spacing: -0.035em; font-weight: 750; }
+.hero-title, .sec-title, .cta-title { font-family: var(--display); font-weight: 900; letter-spacing: -0.01em; }
+.hero-title { font-size: clamp(34px, min(6.6vw, 10vh), 100px); line-height: 1.06; }
 .hero-title .line { display: block; }
 .hero-title em { font-style: normal; color: var(--accent); }
 .hero-title .ch { display: inline-block; will-change: transform; }
@@ -105,7 +113,7 @@ code { font-family: var(--mono); }
 /* ---------- 通用区块 ---------- */
 section:not(.hero) { padding: 80px 20px; }
 section[id] { scroll-margin-top: 24px; }
-.sec-title { font-size: clamp(32px, 3.6vw, 52px); line-height: 1.15; letter-spacing: -0.03em; font-weight: 700; }
+.sec-title { font-size: clamp(32px, 3.6vw, 52px); line-height: 1.15; }
 .sec-lead { margin-top: 18px; font-size: 18px; color: var(--muted); max-width: 32em; }
 
 /* ---------- 订阅合一：左侧粘性 + 右侧列表 ---------- */
@@ -210,7 +218,7 @@ section[id] { scroll-margin-top: 24px; }
 /* ---------- 收尾：主色整块 ---------- */
 .cta { max-width: var(--wrap); margin: 0 auto; padding-top: 16px !important; padding-bottom: 80px !important; }
 .cta-band { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; padding: 56px; border-radius: 16px; background: #2357d6; color: #fff; }
-.cta-title { font-size: clamp(34px, 4vw, 56px); line-height: 1.12; letter-spacing: -0.035em; font-weight: 750; }
+.cta-title { font-size: clamp(34px, 4vw, 56px); line-height: 1.12; }
 .cta-sub { margin-top: 16px; font-size: 17px; color: rgba(255,255,255,.94); }
 .cta-actions { margin-top: 32px; display: flex; gap: 12px; flex-wrap: wrap; }
 .btn.on-accent { background: #fff; border-color: #fff; color: #1d4fd6; font-weight: 600; }

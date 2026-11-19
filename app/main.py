@@ -464,17 +464,22 @@ async def nodes(u=Depends(current_user)):
     rows = sorted(db.q("select * from node_status order by source_id, rowid"),
                   key=lambda r: order.get(r["key"], len(order)))
     renamed = {r["key"] for r in db.q("select key from node_names")}
+    labels = [ck["label"] for ck in engine.CHECKERS]
     out = []
     for r in rows:
+        # rows not yet checked since per-checker delays were added: show the old value under the main checker
+        per_checker = db.loads(r["latencies"], {}) or {labels[0]: r["latency"]}
         orig = re.sub(r"#\d+$", "", r["key"].split(":", 1)[1]) if ":" in r["key"] else r["name"]
         out.append({"key": r["key"], "name": r["name"], "orig": orig, "renamed": r["key"] in renamed,
                     "type": r["type"],
                     "source": srcs.get(r["source_id"], ""), "status": r["status"], "latency": r["latency"],
+                    "latencies": [per_checker.get(lb) for lb in labels],
                     "last_check": r["last_check"], "last_change": r["last_change"],
                     "history": db.loads(r["history"], [])[-30:],
                     **({"server": r["server"]} if u["is_admin"] else {})})
     return {"nodes": out, "last_round": engine.state["last_round"], "running": engine.state["running"],
-            "interval": db.get_int("check_interval", 300), "mihomo_error": engine.state["mihomo_error"]}
+            "interval": db.get_int("check_interval", 300), "mihomo_error": engine.state["mihomo_error"],
+            "checker": engine.state["checker"], "checkers": labels}
 
 
 @app.post("/api/check")
@@ -809,7 +814,7 @@ async def delete_invite(iid: int, u=Depends(admin_user)):
 # ---------- admin: settings ----------
 
 SETTING_KEYS = {
-    "check_interval": int, "fail_threshold": int, "test_url": str, "test_timeout": int,
+    "check_interval": int, "fail_threshold": int, "test_timeout": int,
     "source_refresh": int, "notify_recovery": int, "hide_offline": int,
     "smtp_host": str, "smtp_port": int, "smtp_security": str, "smtp_user": str, "smtp_pass": str,
     "smtp_from": str, "alert_to": str, "default_override": str, "admin_default_override": str,
