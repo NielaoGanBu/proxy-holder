@@ -226,6 +226,21 @@ def _groups_for_help():
     return [subgen.MAIN_GROUP, subgen.AUTO_GROUP, subgen.FALLBACK_GROUP] + transit + [r["name"] for r in rows]
 
 
+def default_override_for(u):
+    """Rules used by an account that has not saved its own.
+
+    Admins get the admin default (if one is set), everyone else the ordinary default."""
+    if u["is_admin"]:
+        text = db.get_setting("admin_default_override")
+        if text:
+            return text
+    return db.get_setting("default_override") or subgen.DEFAULT_OVERRIDE
+
+
+def effective_override(u):
+    return u["override"] or default_override_for(u)
+
+
 def build_for(override_text, hide_offline=None):
     ov = subgen.parse_override(override_text)
     nodes = engine.current_nodes()
@@ -243,13 +258,13 @@ def build_for(override_text, hide_offline=None):
 
 @app.get("/api/me/override")
 async def get_override(u=Depends(current_user)):
-    return {"override": u["override"] or db.get_setting("default_override") or subgen.DEFAULT_OVERRIDE,
-            "groups": _groups_for_help(), "is_default": not u["override"]}
+    return {"override": effective_override(u), "groups": _groups_for_help(), "is_default": not u["override"],
+            "admin_default": bool(u["is_admin"] and db.get_setting("admin_default_override"))}
 
 
 @app.get("/api/override/default")
 async def default_override(u=Depends(current_user)):
-    return {"override": db.get_setting("default_override") or subgen.DEFAULT_OVERRIDE}
+    return {"override": default_override_for(u)}
 
 
 @app.post("/api/me/override/check")
@@ -279,7 +294,7 @@ async def subscription(token: str):
     u = db.one("select * from users where token=?", (token,))
     if not u or not u["enabled"]:
         raise HTTPException(404, "Not Found")
-    text = u["override"] or db.get_setting("default_override") or subgen.DEFAULT_OVERRIDE
+    text = effective_override(u)
     try:
         cfg = build_for(text)
     except subgen.OverrideError:
@@ -439,7 +454,7 @@ SETTING_KEYS = {
     "check_interval": int, "fail_threshold": int, "test_url": str, "test_timeout": int,
     "source_refresh": int, "notify_recovery": int, "hide_offline": int,
     "smtp_host": str, "smtp_port": int, "smtp_security": str, "smtp_user": str, "smtp_pass": str,
-    "smtp_from": str, "alert_to": str, "default_override": str,
+    "smtp_from": str, "alert_to": str, "default_override": str, "admin_default_override": str,
 }
 
 
@@ -467,11 +482,14 @@ async def put_settings(body: dict, u=Depends(admin_user)):
             raise HTTPException(400, "检测间隔不能小于 60 秒")
         if k == "smtp_security" and v not in ("ssl", "starttls", "none"):
             raise HTTPException(400, "加密方式无效")
-        if k == "default_override":
+        if k in ("default_override", "admin_default_override"):
+            if len(v) > 200_000:
+                raise HTTPException(400, "规则内容过长")
             try:
                 subgen.parse_override(v)
             except subgen.OverrideError as e:
-                raise HTTPException(400, f"默认规则：{e}")
+                label = "管理员默认规则" if k == "admin_default_override" else "默认规则"
+                raise HTTPException(400, f"{label}：{e}")
         db.set_setting(k, v)
     engine.wake()
     return {"ok": True}
