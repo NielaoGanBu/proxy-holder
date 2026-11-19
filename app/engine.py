@@ -18,6 +18,9 @@ MIHOMO_DIR = os.environ.get("SUBHUB_MIHOMO_DIR", "/opt/subhub/data/mihomo")
 ALL_GROUP = "__SUBHUB_ALL__"
 FETCH_UA = "clash.meta/1.19 mihomo/1.19 SubHub"
 HISTORY_LEN = 60
+# Each round tests every node this many times and keeps the median, so one lost packet on a
+# lossy China-to-overseas route (a ~1 s TCP retransmit) does not show up as a spike or a failure.
+DELAY_SAMPLES = 3
 
 _check_lock = asyncio.Lock()
 _sync_lock = asyncio.Lock()
@@ -103,6 +106,9 @@ def mihomo_config(nodes):
         "mode": "rule",
         "log-level": "warning",
         "ipv6": True,
+        # time the second request so DNS and the TCP/TLS/proxy handshakes are not counted,
+        # matching the delay clients show (client configs set this too, see subgen)
+        "unified-delay": True,
         "allow-lan": False,
         "geo-auto-update": False,
         "external-controller": MIHOMO_API.split("://", 1)[1],
@@ -145,20 +151,29 @@ async def sync_mihomo():
                  (k, sid, p["name"], p.get("type", ""), f"{p.get('server')}:{p.get('port')}"))
 
 
+def _median(samples):
+    """Median of the successful samples (None if every sample failed)."""
+    ok = sorted(d for d in samples if d)
+    return ok[(len(ok) - 1) // 2] if ok else None
+
+
 async def _delay_all(names, url, timeout):
-    res = {}
+    samples = {n: [] for n in names}
     params = {"url": url, "timeout": str(timeout)}
     async with httpx.AsyncClient(timeout=timeout / 1000 + 20) as c:
         try:
             await c.get(f"{MIHOMO_API}/version", headers=_headers())
         except httpx.HTTPError:
             return None
-        try:
-            r = await c.get(f"{MIHOMO_API}/group/{up.quote(ALL_GROUP, safe='')}/delay", params=params, headers=_headers())
-            if r.status_code == 200 and isinstance(r.json(), dict):
-                res = {k: int(v) for k, v in r.json().items() if isinstance(v, (int, float)) and v > 0}
-        except (httpx.HTTPError, ValueError):
-            res = {}
+        for _ in range(DELAY_SAMPLES):
+            try:
+                r = await c.get(f"{MIHOMO_API}/group/{up.quote(ALL_GROUP, safe='')}/delay", params=params, headers=_headers())
+                if r.status_code == 200 and isinstance(r.json(), dict):
+                    for k, v in r.json().items():
+                        if k in samples and isinstance(v, (int, float)) and v > 0:
+                            samples[k].append(int(v))
+            except (httpx.HTTPError, ValueError):
+                pass
         sem = asyncio.Semaphore(8)
 
         async def one(name):
@@ -167,13 +182,13 @@ async def _delay_all(names, url, timeout):
                     r = await c.get(f"{MIHOMO_API}/proxies/{up.quote(name, safe='')}/delay", params=params, headers=_headers())
                     d = r.json().get("delay") if r.status_code == 200 else None
                     if d:
-                        res[name] = int(d)
+                        samples[name].append(int(d))
                 except (httpx.HTTPError, ValueError):
                     pass
 
-        # retry every node the group test missed, individually
-        await asyncio.gather(*(one(n) for n in names if n not in res))
-    return res
+        # retry every node the group tests missed, individually
+        await asyncio.gather(*(one(n) for n, s in samples.items() if not s))
+    return {n: m for n, s in samples.items() if (m := _median(s))}
 
 
 async def check_round():
