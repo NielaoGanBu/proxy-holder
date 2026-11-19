@@ -1,0 +1,9 @@
+html:root {
+  --font: "Anthropic Sans Web Text", "Noto Sans SC", "Source Han Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --serif: "Anthropic Serif Web Text", "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
+  --mono: "Anthropic Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+html body { font-family: var(--font); }
+.hero-title, .sec-title, .cta-title { font-family: var(--serif); }
+html code, html pre, html textarea.code, html .sub-url input { font-family: var(--mono); }

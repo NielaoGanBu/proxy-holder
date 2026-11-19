@@ -149,6 +149,8 @@ nginx -t && systemctl reload nginx
 
 ## 使用
 
+首页和控制台优先使用访客设备已安装的 Anthropic 字体。中文按字形回退到思源字体或系统字体。使用方式见 [dsh-anthropic-fonts](https://github.com/Isilsolme/dsh-anthropic-fonts#字体)。
+
 1. 管理员登录 `/app`，在「节点来源」添加机场订阅或节点链接。
 2. 「系统设置」：
    - 调整检测间隔、失败阈值、测速地址；
