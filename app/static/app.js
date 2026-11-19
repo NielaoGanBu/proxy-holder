@@ -330,7 +330,7 @@ async function viewRules(view) {
     h("p", { class: "hint" }, "规则从上往下匹配，命中第一条就停止。保存后客户端更新订阅即可生效。"));
   view.replaceChildren(
     h("div", { class: "head" }, h("div", null, h("h1", null, "分流规则"),
-      h("p", { class: "muted" }, data.is_default ? "你正在使用默认规则。修改并保存后就是你自己的规则，只影响你的订阅。" : "这是你自己的规则，只影响你的订阅。")),
+      h("p", { class: "muted" }, data.is_default ? (data.admin_default ? "你正在使用管理员默认规则（在「系统设置」里统一修改）。" : "你正在使用默认规则。") + "修改并保存后就是你自己的规则，只影响你的订阅。" : "这是你自己的规则，只影响你的订阅。")),
       h("div", { class: "row" }, reset, check, save)),
     h("div", { class: "editor-layout" }, h("div", { class: "card", style: "padding:12px" }, ta, out), help));
 }
@@ -453,6 +453,7 @@ async function viewSettings(view) {
   const sec = h("select", { name: "smtp_security" }, h("option", { value: "ssl" }, "SSL（通常端口 465）"), h("option", { value: "starttls" }, "STARTTLS（通常端口 587）"), h("option", { value: "none" }, "不加密"));
   sec.value = s.smtp_security || "ssl";
   const defTa = h("textarea", { name: "default_override", class: "code", spellcheck: "false", style: "min-height:260px", value: s.default_override });
+  const adminTa = h("textarea", { name: "admin_default_override", class: "code", spellcheck: "false", style: "min-height:260px", value: s.admin_default_override, placeholder: "留空则管理员和普通用户使用同一套默认规则" });
   const form = h("form", null,
     h("div", { class: "card" }, h("h2", null, "检测"),
       h("div", { class: "grid3" },
@@ -470,8 +471,10 @@ async function viewSettings(view) {
         inp("smtp_from", "发件人（留空则用 SMTP 用户名）"),
         h("div", { class: "span2" }, inp("alert_to", "收件邮箱（多个用分号隔开）"))),
       h("p", { class: "hint" }, "QQ 邮箱 / 163 邮箱需要在邮箱设置里开启 SMTP 并生成「授权码」，这里填授权码而不是登录密码。")),
-    h("div", { class: "card" }, h("h2", null, "新用户的默认分流规则"),
-      h("p", { class: "hint", style: "margin:0 0 8px" }, "没有自定义过规则的用户都使用这里的内容。"), defTa),
+    h("div", { class: "card" }, h("h2", null, "普通用户的默认分流规则"),
+      h("p", { class: "hint", style: "margin:0 0 8px" }, "没有自定义过规则的普通用户都使用这里的内容。"), defTa),
+    h("div", { class: "card" }, h("h2", null, "管理员的默认分流规则"),
+      h("p", { class: "hint", style: "margin:0 0 8px" }, "没有自定义过规则的管理员使用这里的内容；留空则和普通用户一样。"), adminTa),
     h("div", { class: "row" }, h("button", { class: "btn primary", type: "submit" }, "保存设置"), h("button", { class: "btn", type: "button", id: "test-mail" }, "发送测试邮件")));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -482,6 +485,7 @@ async function viewSettings(view) {
       notify_recovery: form.elements.notify_recovery.checked ? 1 : 0, hide_offline: form.elements.hide_offline.checked ? 1 : 0,
       smtp_host: v("smtp_host"), smtp_port: v("smtp_port"), smtp_security: v("smtp_security"), smtp_user: v("smtp_user"),
       smtp_pass: v("smtp_pass"), smtp_from: v("smtp_from"), alert_to: v("alert_to"), default_override: v("default_override"),
+      admin_default_override: v("admin_default_override"),
     };
     try { await api("/api/settings", { method: "PUT", body }); toast("设置已保存"); form.elements.smtp_pass.value = ""; }
     catch (err) { toast(err.message); }
