@@ -30,6 +30,38 @@
   if (hash === "register" && dlg.showModal) dlg.showModal();
   $(".lc-copy").addEventListener("click", () => toast("登录后在「我的订阅」里复制你自己的链接"));
 
+  // ---------- 客户端下载：按 /api/client/version 的 manifest 填按钮 ----------
+  // files 的键形如 android-arm64、windows-x64、macos-universal：前缀决定放进哪张卡片，后缀决定按钮文字
+  const ARCH = { arm64: "ARM64", "arm64-v8a": "ARM64", armv7: "ARMv7", "armeabi-v7a": "ARMv7", x86_64: "x86_64", x64: "64 位",
+    universal: "通用版", apple: "Apple 芯片", intel: "Intel", setup: "安装版", portable: "便携版", zip: "压缩包" };
+  const OS_PREFIX = { android: ["android"], windows: ["windows", "win"], macos: ["macos", "mac", "darwin"] };
+  const OS_NAME = { android: "Android", windows: "Windows", macos: "macOS" };
+  fetch("/api/client/version", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((v) => {
+    if (!v || !v.version || !v.files) return;
+    $("#dl-version").textContent = `最新版本 v${v.version}`;
+    if (v.notes) { const n = $("#dl-notes"); n.textContent = `更新内容：${v.notes}`; n.hidden = false; }
+    const keys = Object.keys(v.files);
+    $$(".dl-card").forEach((card) => {
+      const os = card.dataset.os;
+      const mine = keys.filter((k) => OS_PREFIX[os].some((p) => k === p || k.startsWith(p + "-")));
+      if (!mine.length) return;
+      const multi = mine.length > 1;
+      card.querySelector(".dl-actions").replaceChildren(...mine.map((k, i) => {
+        const a = document.createElement("a");
+        const suffix = k.slice(k.indexOf("-") + 1);
+        a.className = "btn" + (i === 0 ? " primary" : "");
+        a.href = v.files[k];
+        const label = (os === "macos" && { arm64: "Apple 芯片", x64: "Intel", x86_64: "Intel" }[suffix]) || ARCH[suffix] || suffix;
+        a.textContent = multi && k.includes("-") ? `下载 ${label}` : `下载 ${OS_NAME[os]} 版`;
+        return a;
+      }));
+    });
+  }).catch(() => {});
+  $$("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($(b.dataset.copy).textContent); toast("已复制"); }
+    catch { toast("复制失败，请手动选择复制"); }
+  }));
+
   // ---------- 页内锚点 ----------
   $$('a[href^="#"]').forEach((a) => a.addEventListener("click", (e) => {
     const id = a.getAttribute("href").slice(1), el = id && document.getElementById(id);
@@ -225,6 +257,7 @@
       gsap.from(el, { scrollTrigger: { trigger: el, start: "top 88%", once: true }, y: 28, opacity: 0, duration: 0.7, ease: "power3.out" });
     });
     gsap.from(".merge-side > *", { scrollTrigger: { trigger: ".merge", start: "top 80%", once: true }, y: 28, opacity: 0, duration: 0.7, stagger: 0.08, ease: "power3.out" });
+    gsap.from(".dl-card", { scrollTrigger: { trigger: ".dl-grid", start: "top 85%", once: true }, y: 36, opacity: 0, duration: 0.6, stagger: 0.08, ease: "back.out(1.3)" });
     gsap.from(".editor", { scrollTrigger: { trigger: ".editor", start: "top 85%", once: true }, y: 60, opacity: 0, duration: 0.8, ease: "back.out(1.1)" });
 
     // 同步线先描出来，设备卡片随后落位

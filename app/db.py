@@ -58,6 +58,17 @@ create table if not exists events(
   level text not null,
   message text not null
 );
+create table if not exists client_devices(
+  id integer primary key autoincrement,
+  user_id integer not null,
+  token_hash text unique not null,
+  pwv text not null,
+  name text not null default '',
+  platform text not null default '',
+  created_at integer not null,
+  last_seen_at integer not null default 0
+);
+create index if not exists client_devices_user on client_devices(user_id);
 """
 
 DEFAULT_SETTINGS = {
@@ -75,6 +86,7 @@ DEFAULT_SETTINGS = {
     "smtp_pass": "",
     "smtp_from": "",
     "alert_to": "",
+    "client_notice": "",
 }
 
 

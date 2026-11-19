@@ -2,14 +2,16 @@
 import asyncio
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
 import time
 from contextlib import asynccontextmanager
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -107,14 +109,15 @@ async def index():
 # ---------- auth ----------
 
 _fails: dict = {}
+MAX_FAILS, FAIL_WINDOW = 10, 600
 
 
-@app.post("/api/login")
-async def login(request: Request, body: dict):
+async def authenticate(request: Request, body: dict):
+    """Check username/password with the per-IP failure limit shared by the web and client logins."""
     ip = request.headers.get("x-real-ip") or request.client.host
     now = time.time()
-    recent = [t for t in _fails.get(ip, []) if now - t < 600]
-    if len(recent) >= 10:
+    recent = [t for t in _fails.get(ip, []) if now - t < FAIL_WINDOW]
+    if len(recent) >= MAX_FAILS:
         raise HTTPException(429, "失败次数过多，请 10 分钟后再试")
     u = db.one("select * from users where username=?", (str(body.get("username", "")).strip(),))
     if not u or not u["enabled"] or not check_pw(str(body.get("password", "")), u["pw_hash"]):
@@ -122,6 +125,12 @@ async def login(request: Request, body: dict):
         await asyncio.sleep(0.5)
         raise HTTPException(401, "用户名或密码错误")
     _fails.pop(ip, None)
+    return u
+
+
+@app.post("/api/login")
+async def login(request: Request, body: dict):
+    u = await authenticate(request, body)
     request.session.clear()
     request.session.update({"uid": u["id"], "pwv": u["pw_hash"][-16:]})
     return public_user(u)
@@ -145,6 +154,7 @@ async def change_password(request: Request, body: dict, u=Depends(current_user))
     validate_new_password(body.get("new"))
     h = hash_pw(body["new"])
     db.x("update users set pw_hash=? where id=?", (h, u["id"]))
+    db.x("delete from client_devices where user_id=?", (u["id"],))  # every client signs in again
     request.session["pwv"] = h[-16:]
     return {"ok": True}
 
@@ -153,6 +163,113 @@ async def change_password(request: Request, body: dict, u=Depends(current_user))
 async def reset_my_token(request: Request, u=Depends(current_user)):
     db.x("update users set token=? where id=?", (db.new_token(), u["id"]))
     return await me(request, db.one("select * from users where id=?", (u["id"],)))
+
+
+# ---------- native client (Babel Host app) ----------
+
+MAX_DEVICES = 20  # per user; the least recently seen ones are dropped beyond this
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _clip(v, n):
+    return "".join(c for c in str(v or "") if ord(c) >= 32).strip()[:n]
+
+
+def client_device(request: Request):
+    """Bearer-token auth for the client; returns (user, device). Password changes log out every device."""
+    auth = request.headers.get("authorization", "")
+    scheme, _, token = auth.partition(" ")
+    d = None
+    if scheme.lower() == "bearer" and token.strip():
+        d = db.one("select * from client_devices where token_hash=?", (_token_hash(token.strip()),))
+    u = db.one("select * from users where id=?", (d["user_id"],)) if d else None
+    if not u or not u["enabled"] or not hmac.compare_digest(d["pwv"], u["pw_hash"][-16:]):
+        raise HTTPException(401, "登录已失效")
+    return u, d
+
+
+def client_user(ud=Depends(client_device)):
+    return ud[0]
+
+
+@app.post("/api/client/login")
+async def client_login(request: Request, body: dict):
+    u = await authenticate(request, body)
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+    db.x("insert into client_devices(user_id,token_hash,pwv,name,platform,created_at,last_seen_at) values(?,?,?,?,?,?,?)",
+         (u["id"], _token_hash(token), u["pw_hash"][-16:], _clip(body.get("device"), 64) or "未命名设备",
+          _clip(body.get("platform"), 32), now, now))
+    db.x("delete from client_devices where user_id=? and id not in "
+         "(select id from client_devices where user_id=? order by last_seen_at desc, id desc limit ?)",
+         (u["id"], u["id"], MAX_DEVICES))
+    return {"token": token, "username": u["username"], "is_admin": bool(u["is_admin"])}
+
+
+@app.get("/api/client/profile")
+async def client_profile(request: Request, ud=Depends(client_device)):
+    u, d = ud
+    db.x("update client_devices set last_seen_at=? where id=?", (int(time.time()), d["id"]))
+    stats = db.one("select count(*) n from node_status")
+    return {"username": u["username"], "sub_url": f"{base_url(request)}/s/{u['token']}",
+            "update_interval_hours": 12, "node_count": stats["n"],
+            "notice": db.get_setting("client_notice", "") or ""}
+
+
+@app.post("/api/client/logout")
+async def client_logout(ud=Depends(client_device)):
+    db.x("delete from client_devices where id=?", (ud[1]["id"],))
+    return {"ok": True}
+
+
+def download_dir():
+    return os.environ.get("SUBHUB_DOWNLOAD_DIR", "/opt/subhub/downloads")
+
+
+SAFE_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,127}$")
+
+
+@app.get("/api/client/version")
+async def client_version(request: Request):
+    headers = {"Cache-Control": "no-cache"}
+    try:
+        with open(os.path.join(download_dir(), "manifest.json"), encoding="utf-8") as f:
+            m = json.load(f)
+        if not isinstance(m, dict):
+            raise ValueError("manifest is not an object")
+    except (OSError, ValueError):
+        return JSONResponse({"version": None, "files": {}}, headers=headers)
+    files = m.get("files") if isinstance(m.get("files"), dict) else {}
+    m["files"] = {k: f"{base_url(request)}/download/{quote(v)}" for k, v in files.items()
+                  if isinstance(k, str) and isinstance(v, str) and SAFE_FILE_RE.match(v)}
+    m.setdefault("version", None)
+    return JSONResponse(m, headers=headers)
+
+
+@app.get("/download/{file}")
+async def download(file: str):
+    root = os.path.realpath(download_dir())
+    path = os.path.realpath(os.path.join(root, file))
+    if not SAFE_FILE_RE.match(file) or os.path.dirname(path) != root or not os.path.isfile(path):
+        raise HTTPException(404, "Not Found")
+    return FileResponse(path, filename=file, headers={"Cache-Control": "public, max-age=300"})
+
+
+@app.get("/api/me/devices")
+async def my_devices(u=Depends(current_user)):
+    return db.q("select id,name,platform,created_at,last_seen_at from client_devices where user_id=? "
+                "order by last_seen_at desc, id desc", (u["id"],))
+
+
+@app.delete("/api/me/devices/{did}")
+async def delete_my_device(did: int, u=Depends(current_user)):
+    if not db.one("select id from client_devices where id=? and user_id=?", (did, u["id"])):
+        raise HTTPException(404, "设备不存在")
+    db.x("delete from client_devices where id=? and user_id=?", (did, u["id"]))
+    return {"ok": True}
 
 
 # ---------- nodes ----------
@@ -402,8 +519,10 @@ async def delete_source(sid: int, u=Depends(admin_user)):
 
 @app.get("/api/users")
 async def list_users(request: Request, u=Depends(admin_user)):
+    devices = {r["user_id"]: r["n"] for r in db.q("select user_id, count(*) n from client_devices group by user_id")}
     return [{**public_user(x), "sub_url": f"{base_url(request)}/s/{x['token']}",
-             "custom_rules": bool(x["override"])} for x in db.q("select * from users order by id")]
+             "custom_rules": bool(x["override"]), "devices": devices.get(x["id"], 0)}
+            for x in db.q("select * from users order by id")]
 
 
 @app.post("/api/users")
@@ -433,6 +552,7 @@ async def edit_user(uid: int, body: dict, u=Depends(admin_user)):
     if body.get("password"):
         validate_new_password(body["password"])
         db.x("update users set pw_hash=? where id=?", (hash_pw(body["password"]), uid))
+        db.x("delete from client_devices where user_id=?", (uid,))
     if body.get("reset_token"):
         db.x("update users set token=? where id=?", (db.new_token(), uid))
     if body.get("reset_rules"):
@@ -445,6 +565,7 @@ async def delete_user(uid: int, u=Depends(admin_user)):
     if uid == u["id"]:
         raise HTTPException(400, "不能删除自己")
     db.x("delete from users where id=?", (uid,))
+    db.x("delete from client_devices where user_id=?", (uid,))
     return {"ok": True}
 
 
@@ -455,6 +576,7 @@ SETTING_KEYS = {
     "source_refresh": int, "notify_recovery": int, "hide_offline": int,
     "smtp_host": str, "smtp_port": int, "smtp_security": str, "smtp_user": str, "smtp_pass": str,
     "smtp_from": str, "alert_to": str, "default_override": str, "admin_default_override": str,
+    "client_notice": str,
 }
 
 
@@ -482,6 +604,10 @@ async def put_settings(body: dict, u=Depends(admin_user)):
             raise HTTPException(400, "检测间隔不能小于 60 秒")
         if k == "smtp_security" and v not in ("ssl", "starttls", "none"):
             raise HTTPException(400, "加密方式无效")
+        if k == "client_notice":
+            v = str(v or "").strip()
+            if len(v) > 500:
+                raise HTTPException(400, "客户端公告不超过 500 个字")
         if k in ("default_override", "admin_default_override"):
             if len(v) > 200_000:
                 raise HTTPException(400, "规则内容过长")
