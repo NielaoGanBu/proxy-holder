@@ -176,3 +176,36 @@ def test_round_is_skipped_when_no_checker_answers(two_checkers):
     assert _latencies() == {"a": None, "b": None, "c": None}
     assert engine.state["checker"] == "上海"
     assert "无法访问" in _events()[-1]
+
+
+def _two_checkers(monkeypatch, replies):
+    monkeypatch.setattr(engine, "CHECKERS", [{"api": "sh", "label": "上海"}, {"api": "bj", "label": "北京"}])
+    monkeypatch.setattr(engine.db, "q", lambda *a, **k: [{"name": "a"}, {"name": "b"}, {"name": "c"}])
+    calls = []
+
+    async def fake_delay_all(api, names, url, timeout, rounds=engine.DELAY_SAMPLES):
+        calls.append((api, list(names), rounds))
+        return replies[api]
+
+    monkeypatch.setattr(engine, "_delay_all", fake_delay_all)
+    return calls
+
+
+def test_delay_for_client_retries_shanghai_failures_on_beijing(monkeypatch):
+    calls = _two_checkers(monkeypatch, {"sh": {"a": 50}, "bj": {"b": 80}})
+    res = asyncio.run(engine.delay_for_client(["a", "b", "c", "DIRECT", "a"], 5000))
+    assert res == {"a": {"delay": 50, "via": "上海"}, "b": {"delay": 80, "via": "北京"}}
+    assert calls == [("sh", ["a", "b", "c"], 1), ("bj", ["b", "c"], 1)]
+
+
+def test_delay_for_client_moves_on_when_a_checker_is_down(monkeypatch):
+    calls = _two_checkers(monkeypatch, {"sh": None, "bj": {"a": 90, "b": 95, "c": 99}})
+    res = asyncio.run(engine.delay_for_client(["a", "b", "c"], 5000))
+    assert {n: r["via"] for n, r in res.items()} == {"a": "北京", "b": "北京", "c": "北京"}
+    assert [api for api, _, _ in calls] == ["sh", "bj"]
+
+
+def test_delay_for_client_stops_once_every_node_has_a_result(monkeypatch):
+    calls = _two_checkers(monkeypatch, {"sh": {"a": 1, "b": 2, "c": 3}, "bj": {}})
+    asyncio.run(engine.delay_for_client(["a", "b", "c"], 5000))
+    assert [api for api, _, _ in calls] == ["sh"]

@@ -300,3 +300,51 @@ def test_nodes_show_each_checker_in_order(client, monkeypatch):
     assert body["checkers"] == ["上海", "北京"]
     by_name = {n["name"]: n["latencies"] for n in body["nodes"]}
     assert by_name == {"a": [120, 95], "b": [200, None]}
+
+
+# ---------- latency test from the server's checkers ----------
+
+@pytest.fixture
+def delay_calls(monkeypatch):
+    main._client_delay.update(at=0.0, tested=frozenset(), results={})
+    calls = []
+
+    async def fake(names, timeout):
+        calls.append(list(names))
+        return {n: {"delay": 40 + i, "via": "上海"} for i, n in enumerate(names) if n != "DIRECT"}
+
+    monkeypatch.setattr(main.engine, "delay_for_client", fake)
+    return calls
+
+
+def test_delay_needs_a_device_token(client, delay_calls):
+    assert client.post("/api/client/delay", json={"names": ["a"]}).status_code == 401
+    assert delay_calls == []
+
+
+def test_delay_returns_what_the_checkers_measured(client, delay_calls):
+    add_user()
+    token = client_login(client).json()["token"]
+    r = client.post("/api/client/delay", json={"names": ["HK 01", "DIRECT", "HK 01"]}, headers=bearer(token))
+    assert r.status_code == 200
+    assert r.json() == {"delays": {"HK 01": {"delay": 40, "via": "上海"}}}
+    assert delay_calls == [["HK 01", "DIRECT"]]
+
+
+def test_delay_rejects_a_bad_name_list(client, delay_calls):
+    add_user()
+    token = client_login(client).json()["token"]
+    too_many = [f"n{i}" for i in range(main.CLIENT_DELAY_MAX_NAMES + 1)]
+    for body in ({"names": "HK 01"}, {"names": too_many}, {}):
+        assert client.post("/api/client/delay", json=body, headers=bearer(token)).status_code == 400
+    assert delay_calls == []
+
+
+def test_delay_reuses_a_fresh_result_that_covers_the_names(client, delay_calls):
+    add_user()
+    token = client_login(client).json()["token"]
+    client.post("/api/client/delay", json={"names": ["a", "b"]}, headers=bearer(token))
+    r = client.post("/api/client/delay", json={"names": ["b"]}, headers=bearer(token))
+    assert r.json() == {"delays": {"b": {"delay": 41, "via": "上海"}}}
+    client.post("/api/client/delay", json={"names": ["c"]}, headers=bearer(token))
+    assert delay_calls == [["a", "b"], ["c"]]

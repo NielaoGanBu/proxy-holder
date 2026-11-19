@@ -181,7 +181,7 @@ def _median(samples):
     return ok[(len(ok) - 1) // 2] if ok else None
 
 
-async def _delay_all(api, names, url, timeout):
+async def _delay_all(api, names, url, timeout, rounds=DELAY_SAMPLES):
     samples = {n: [] for n in names}
     params = {"url": url, "timeout": str(timeout)}
     group = f"{api}/group/{up.quote(ALL_GROUP, safe='')}"
@@ -197,7 +197,7 @@ async def _delay_all(api, names, url, timeout):
                 await _push_config(api, mihomo_config(current_nodes(), api))
         except Exception:
             pass
-        for _ in range(DELAY_SAMPLES):
+        for _ in range(rounds):
             try:
                 r = await c.get(f"{group}/delay", params=params, headers=_headers())
                 if r.status_code == 200 and isinstance(r.json(), dict):
@@ -221,6 +221,27 @@ async def _delay_all(api, names, url, timeout):
         # retry every node the group tests missed, individually
         await asyncio.gather(*(one(n) for n, s in samples.items() if not s))
     return {n: m for n, s in samples.items() if (m := _median(s))}
+
+
+async def delay_for_client(names, timeout):
+    """Latency test for the app's own test button: each checker in order, main first.
+
+    A node the main checker cannot reach (or every node, when the checker itself is down) is
+    tried on the next one. Returns {name: {"delay": ms, "via": checker label}}; names that are not
+    nodes, and nodes every checker failed, are left out so the app tests them itself."""
+    known = {r["name"] for r in db.q("select name from node_status")}
+    left = [n for n in dict.fromkeys(names) if n in known]
+    out = {}
+    for ck in CHECKERS:
+        if not left:
+            break
+        res = await _delay_all(ck["api"], left, TEST_URL, timeout, rounds=1)
+        if res is None:
+            continue
+        for name, delay in res.items():
+            out[name] = {"delay": delay, "via": ck["label"]}
+        left = [n for n in left if n not in res]
+    return out
 
 
 async def check_round():
