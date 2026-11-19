@@ -43,6 +43,20 @@ rule-providers:
 rules:
   - RULE-SET,private,DIRECT
   - RULE-SET,ads,REJECT
+  # WebRTC 防泄露：泄露检测站点和 STUN/TURN 必须排在国内规则前面走代理。
+  # 国内 STUN（如 stun.miwifi.com）在 cn 规则集里，被判成 DIRECT 后浏览器会从本地网络直连，真实 IP 就暴露了。
+  - DOMAIN-SUFFIX,browserleaks.com,{MAIN_GROUP}
+  - DOMAIN-SUFFIX,browserleaks.org,{MAIN_GROUP}
+  - DOMAIN-SUFFIX,browserleaks.net,{MAIN_GROUP}
+  - DOMAIN-SUFFIX,ipleak.net,{MAIN_GROUP}
+  - DOMAIN-SUFFIX,dnsleaktest.com,{MAIN_GROUP}
+  - DOMAIN-SUFFIX,whatismyipaddress.com,{MAIN_GROUP}
+  - DOMAIN-SUFFIX,ip.sb,{MAIN_GROUP}
+  - DOMAIN-KEYWORD,stun,{MAIN_GROUP}
+  - DOMAIN-KEYWORD,turn,{MAIN_GROUP}
+  - AND,((NETWORK,UDP),(DST-PORT,3478)),{MAIN_GROUP}
+  - AND,((NETWORK,UDP),(DST-PORT,5349)),{MAIN_GROUP}
+  - AND,((NETWORK,UDP),(DST-PORT,19302)),{MAIN_GROUP}
   - RULE-SET,ai,{MAIN_GROUP}
   - RULE-SET,global,{MAIN_GROUP}
   - RULE-SET,cn,DIRECT
