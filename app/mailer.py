@@ -13,26 +13,45 @@ BRAND = "Babel Host"
 LOGO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "email-logo.png")
 LOGO_CID = "logo@babel-host"
 
-# same palette as the console's :root tokens in style.css
-C = {"bg": "#f5f6f8", "panel": "#ffffff", "text": "#1d2129", "muted": "#555c69", "line": "#e5e7eb",
-     "accent": "#2f6fed", "accent_weak": "#e8f0fe", "ok": "#16a34a", "bad": "#dc2626"}
+# Style B (品牌页眉): the title sits in a coloured header whose colour follows the mail's tone, and the card body
+# below holds the details. Colours come from the console's tokens in style.css.
+INK, MUTED, LINE = "#1b2130", "#5a6273", "#e3e8f0"
+PAGE, PANEL, SOFT = "#eef2f8", "#ffffff", "#f6f8fc"
+HEADER = {"info": ("#2f6fed", "#1d4bc4"), "bad": ("#d92d20", "#a8211a"), "ok": ("#16a34a", "#0f7a37")}
+PILL = {"bad": ("#fde7e5", "#b42318"), "ok": ("#dcf5e4", "#146c34")}
 FONT = "-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei','Segoe UI',Helvetica,Arial,sans-serif"
 MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Courier New',monospace"
 DEFAULT_FOOTER = "这是一封自动发送的邮件，请勿直接回复。"
+_T = 'role="presentation" cellpadding="0" cellspacing="0" border="0"'
+_DARK_CSS = """@media (prefers-color-scheme: dark) {
+  .bh-page { background:#0d1117 !important; }
+  .bh-card { background:#161b24 !important; }
+  .bh-text { color:#e8ebf1 !important; }
+  .bh-muted { color:#9aa3b2 !important; }
+  .bh-line { border-color:#283040 !important; }
+  .bh-soft { background:#1d2431 !important; }
+  .bh-tile { background:#1a2440 !important; border-color:#2f3f66 !important; color:#9db8ff !important; }
+}
+@media (max-width:600px) {
+  .bh-pad { padding-left:22px !important; padding-right:22px !important; }
+  .bh-tile { width:38px !important; height:50px !important; font-size:24px !important; }
+}"""
 
 
 # ---------- template ----------
 
-def render(title, intro="", *, preheader="", code=None, code_hint="", facts=(), sections=(), button=None,
-           note="", footer=""):
+def render(title, intro="", *, tone="info", preheader="", code=None, code_hint="", facts=(), sections=(),
+           button=None, note="", footer=""):
     """Build the (plain text, HTML) bodies of a branded mail.
 
-    facts:    [(label, value)] shown as a small table
+    tone:     header colour, "info" (blue), "bad" (red, something went offline) or "ok" (green, all recovered)
+    facts:    [(label, value)] shown in a shaded box
     sections: [{"title": str, "tone": "ok" | "bad", "items": [(main, sub, aside)]}]
     button:   (label, url)
     Every value is escaped here; callers pass plain text."""
     e = _html.escape
     footer = footer or DEFAULT_FOOTER
+    head = HEADER.get(tone, HEADER["info"])
 
     # ----- plain text -----
     t = [title, ""]
@@ -56,49 +75,42 @@ def render(title, intro="", *, preheader="", code=None, code_hint="", facts=(), 
 
     # ----- HTML (table layout + inline styles so it survives Gmail / QQ / Outlook) -----
     p = []
-    p.append(f'<h1 class="bh-text" style="margin:0 0 12px;font-size:22px;line-height:1.35;font-weight:650;color:{C["text"]}">{e(title)}</h1>')
     if intro:
-        p.append(f'<p class="bh-muted" style="margin:0;font-size:15px;line-height:1.7;color:{C["muted"]}">{e(intro)}</p>')
+        p.append(f'<p class="bh-muted" style="margin:0;font-size:15px;line-height:1.75;color:{MUTED}">{e(intro)}</p>')
     if code:
-        p.append(
-            f'<div class="bh-code" style="margin:26px 0 0;padding:20px 12px;background:{C["accent_weak"]};border-radius:12px;text-align:center">'
-            f'<span class="bh-code-text" style="display:inline-block;padding-left:10px;font-family:{MONO};font-size:34px;line-height:1.2;'
-            f'font-weight:700;letter-spacing:10px;color:{C["accent"]}">{e(code)}</span></div>')
+        tiles = '<td style="width:8px"></td>'.join(
+            f'<td class="bh-tile" align="center" style="width:46px;height:58px;background:#f3f6fd;border:1px solid #d4def3;'
+            f'border-radius:10px;font-family:{MONO};font-size:28px;font-weight:700;color:#1d4bc4">{e(d)}</td>' for d in code)
+        p.append(f'<table {_T} align="center" style="margin:26px auto 0"><tr>{tiles}</tr></table>')
         if code_hint:
-            p.append(f'<p class="bh-muted" style="margin:10px 0 0;font-size:13px;color:{C["muted"]};text-align:center">{e(code_hint)}</p>')
+            p.append(f'<p class="bh-muted" style="margin:12px 0 0;font-size:13px;color:{MUTED};text-align:center">{e(code_hint)}</p>')
     if facts:
         rows = "".join(
-            f'<tr><td class="bh-muted bh-line" style="padding:10px 12px 10px 0;width:88px;vertical-align:top;font-size:13px;'
-            f'color:{C["muted"]};border-bottom:1px solid {C["line"]};white-space:nowrap">{e(k)}</td>'
-            f'<td class="bh-text bh-line" style="padding:10px 0;font-size:14px;color:{C["text"]};border-bottom:1px solid {C["line"]};'
-            f'word-break:break-all">{e(v)}</td></tr>' for k, v in facts)
-        p.append(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
-                 f'style="margin:22px 0 0;border-collapse:collapse;border-top:1px solid {C["line"]}" class="bh-line">{rows}</table>')
+            f'<tr><td class="bh-muted" style="padding:8px 12px 8px 0;width:84px;font-size:13px;color:{MUTED};white-space:nowrap;vertical-align:top">{e(k)}</td>'
+            f'<td class="bh-text" style="padding:8px 0;font-size:14px;font-weight:500;color:{INK};word-break:break-all">{e(v)}</td></tr>'
+            for k, v in facts)
+        p.append(f'<table {_T} width="100%" class="bh-soft" style="margin:24px 0 0;background:{SOFT};border-radius:12px">'
+                 f'<tr><td style="padding:10px 18px"><table {_T} width="100%">{rows}</table></td></tr></table>')
     for s in sections:
-        tone = C["bad"] if s.get("tone") == "bad" else C["ok"]
-        mark = "✗" if s.get("tone") == "bad" else "✓"
+        bg, fg = PILL["bad" if s.get("tone") == "bad" else "ok"]
         items = "".join(
-            f'<tr><td class="bh-line" style="width:22px;padding:10px 0;vertical-align:top;font-size:14px;font-weight:700;color:{tone};'
-            f'border-bottom:1px solid {C["line"]}">{mark}</td>'
-            f'<td class="bh-line" style="padding:10px 8px 10px 0;vertical-align:top;border-bottom:1px solid {C["line"]}">'
-            f'<div class="bh-text" style="font-size:14px;font-weight:600;color:{C["text"]};word-break:break-all">{e(main)}</div>'
-            + (f'<div class="bh-muted" style="margin-top:2px;font-size:12px;color:{C["muted"]};word-break:break-all">{e(sub)}</div>' if sub else "")
-            + f'</td><td class="bh-line" style="padding:10px 0;vertical-align:top;text-align:right;white-space:nowrap;font-size:13px;'
-            f'color:{tone};border-bottom:1px solid {C["line"]}">{e(aside or "")}</td></tr>'
+            f'<tr><td class="bh-line" style="padding:13px 8px 13px 0;border-bottom:1px solid {LINE};vertical-align:middle">'
+            f'<div class="bh-text" style="font-size:14px;font-weight:600;color:{INK};word-break:break-all">{e(main)}</div>'
+            + (f'<div class="bh-muted" style="margin-top:2px;font-size:12px;color:{MUTED};word-break:break-all">{e(sub)}</div>' if sub else "")
+            + f'</td><td class="bh-line" style="padding:13px 0;border-bottom:1px solid {LINE};text-align:right;vertical-align:middle">'
+            + (f'<span style="display:inline-block;padding:3px 10px;border-radius:99px;background:{bg};color:{fg};font-size:12px;'
+               f'font-weight:600;white-space:nowrap">{e(aside)}</span>' if aside else "")
+            + '</td></tr>'
             for main, sub, aside in s["items"])
-        p.append(
-            f'<div style="margin:26px 0 4px;font-size:13px;font-weight:650;color:{C["text"]}" class="bh-text">'
-            f'<span style="display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:{tone};vertical-align:1px"></span>'
-            f'{e(s["title"])}</div>'
-            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">{items}</table>')
+        p.append(f'<p class="bh-text" style="margin:26px 0 2px;font-size:14px;font-weight:650;color:{INK}">{e(s["title"])}</p>'
+                 f'<table {_T} width="100%" style="border-collapse:collapse">{items}</table>')
     if button:
-        p.append(
-            f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 0"><tr>'
-            f'<td style="border-radius:10px;background:{C["accent"]}">'
-            f'<a href="{e(button[1], quote=True)}" target="_blank" style="display:inline-block;padding:12px 24px;font-size:15px;'
-            f'font-weight:600;color:#ffffff;text-decoration:none;border-radius:10px">{e(button[0])}</a></td></tr></table>')
+        p.append(f'<table {_T} width="100%" style="margin:28px 0 0"><tr><td align="center" style="background:{head[0]};border-radius:10px">'
+                 f'<a href="{e(button[1], quote=True)}" target="_blank" style="display:block;padding:13px 20px;font-size:15px;'
+                 f'font-weight:600;color:#ffffff;text-decoration:none">{e(button[0])}</a></td></tr></table>')
     if note:
-        p.append(f'<p class="bh-muted" style="margin:26px 0 0;font-size:13px;line-height:1.7;color:{C["muted"]}">{e(note)}</p>')
+        p.append(f'<p class="bh-muted bh-line" style="margin:24px 0 0;padding-top:18px;border-top:1px solid {LINE};font-size:13px;'
+                 f'line-height:1.7;color:{MUTED}">{e(note)}</p>')
 
     html = f"""<!doctype html>
 <html lang="zh-CN">
@@ -109,39 +121,25 @@ def render(title, intro="", *, preheader="", code=None, code_hint="", facts=(), 
 <meta name="supported-color-schemes" content="light dark">
 <title>{e(title)}</title>
 <style>
-@media (prefers-color-scheme: dark) {{
-  .bh-bg {{ background:#0f1115 !important; }}
-  .bh-card {{ background:#171a21 !important; border-color:#2a2f3a !important; }}
-  .bh-text {{ color:#e6e8ec !important; }}
-  .bh-muted {{ color:#9aa3b2 !important; }}
-  .bh-line {{ border-color:#2a2f3a !important; }}
-  .bh-code {{ background:#1d2740 !important; }}
-  .bh-code-text {{ color:#8fb0ff !important; }}
-}}
-@media (max-width:600px) {{
-  .bh-pad {{ padding:26px 22px !important; }}
-  .bh-code-text {{ font-size:28px !important; letter-spacing:6px !important; padding-left:6px !important; }}
-}}
+{_DARK_CSS}
 </style>
 </head>
-<body class="bh-bg" style="margin:0;padding:0;background:{C["bg"]};-webkit-text-size-adjust:100%">
+<body class="bh-page" style="margin:0;padding:0;background:{PAGE};-webkit-text-size-adjust:100%">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">{e(preheader or intro or title)}</div>
-<table role="presentation" class="bh-bg" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{C["bg"]}">
-<tr><td align="center" style="padding:36px 12px 28px;font-family:{FONT}">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
-<tr><td style="padding:0 4px 18px">
-  <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-    <td style="padding-right:10px"><img src="cid:{LOGO_CID}" width="30" height="30" alt="" style="display:block;border:0;border-radius:8px"></td>
-    <td class="bh-text" style="font-family:{FONT};font-size:17px;font-weight:650;color:{C["text"]}">{BRAND}</td>
+<table {_T} width="100%" class="bh-page" style="background:{PAGE}">
+<tr><td align="center" style="padding:32px 12px;font-family:{FONT}">
+<table {_T} width="100%" style="max-width:560px">
+<tr><td class="bh-pad" style="background:{head[0]};background-image:linear-gradient(135deg,{head[0]},{head[1]});border-radius:16px 16px 0 0;padding:26px 32px 28px">
+  <table {_T}><tr>
+    <td style="padding-right:10px"><img src="cid:{LOGO_CID}" width="30" height="30" alt="" style="display:block;border:2px solid rgba(255,255,255,.45);border-radius:8px"></td>
+    <td style="font-size:14px;font-weight:600;color:#ffffff">{BRAND}</td>
   </tr></table>
+  <h1 style="margin:22px 0 0;font-size:24px;line-height:1.3;font-weight:700;color:#ffffff">{e(title)}</h1>
 </td></tr>
-<tr><td class="bh-card" style="background:{C["panel"]};border:1px solid {C["line"]};border-radius:16px">
-  <div style="height:4px;background:{C["accent"]};border-radius:16px 16px 0 0;font-size:0;line-height:0">&nbsp;</div>
-  <div class="bh-pad" style="padding:32px 36px 36px;font-family:{FONT}">
+<tr><td class="bh-card bh-pad" style="background:{PANEL};border-radius:0 0 16px 16px;padding:28px 32px 32px">
 {chr(10).join(p)}
-  </div>
 </td></tr>
-<tr><td class="bh-muted" align="center" style="padding:20px 16px 0;font-family:{FONT};font-size:12px;line-height:1.7;color:{C["muted"]}">
+<tr><td class="bh-muted" align="center" style="padding:20px 16px 0;font-size:12px;line-height:1.7;color:#7a8396">
   {e(footer)}<br>© {BRAND}
 </td></tr>
 </table>
