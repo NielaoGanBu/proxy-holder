@@ -188,6 +188,25 @@ section[id] { scroll-margin-top: 24px; }
 .mail-subj { font-size: 15px; }
 .mail p { color: var(--muted); }
 
+/* ---------- 客户端下载 ---------- */
+.download { max-width: var(--wrap); margin: 0 auto; }
+.dl-head { display: grid; grid-template-columns: 5fr 7fr; gap: 64px; align-items: end; }
+.dl-head .sec-lead { margin: 0; }
+#dl-version { display: block; margin-top: 8px; font-size: 15px; }
+.dl-grid { margin-top: 48px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.dl-card { padding: 22px 24px; display: grid; gap: 10px; align-content: start; }
+.dl-card h3 { font-size: 22px; letter-spacing: -0.01em; }
+.dl-req { margin-top: -6px; font-size: 14px; color: var(--muted); }
+.dl-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
+.dl-actions .btn { text-decoration: none; }
+.dl-soon { display: inline-block; padding: 8px 14px; border-radius: 8px; border: 1px dashed var(--line); color: var(--muted); font-size: 14px; }
+.dl-tip { font-size: 14px; color: var(--muted); }
+.dl-cmd { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 8px; background: var(--code-bg); border: 1px solid var(--line); }
+.dl-cmd code { flex: 1; min-width: 0; font-size: 12px; line-height: 1.5; word-break: break-all; }
+.dl-copy { flex: none; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; background: var(--panel); color: var(--text); font: 12px var(--font); cursor: pointer; }
+.dl-copy:hover { border-color: var(--accent); }
+.dl-notes { margin-top: 20px; font-size: 14px; color: var(--muted); white-space: pre-line; }
+
 /* ---------- 收尾：主色整块 ---------- */
 .cta { max-width: var(--wrap); margin: 0 auto; padding-top: 16px !important; padding-bottom: 80px !important; }
 .cta-band { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; padding: 56px; border-radius: 16px; background: #2357d6; color: #fff; }
@@ -230,7 +249,9 @@ dialog[open] { animation: dlgIn .22s cubic-bezier(.2,.8,.2,1); }
 @media (max-width: 960px) {
   .cta-band { grid-template-columns: 1fr; gap: 36px; }
   .foot { grid-template-columns: 1fr; }
-  .merge, .mon-head { grid-template-columns: 1fr; gap: 40px; }
+  .merge, .mon-head, .dl-head { grid-template-columns: 1fr; gap: 40px; }
+  .dl-head { gap: 18px; }
+  .dl-grid { grid-template-columns: 1fr; }
   .stats { max-width: none; }
   .mail { position: relative; right: auto; top: auto; width: auto; }
 }

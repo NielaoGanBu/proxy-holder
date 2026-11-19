@@ -39,6 +39,7 @@ function ago(ts) {
   if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
   return `${Math.floor(s / 86400)} 天前`;
 }
+const PLATFORM = { android: "Android", windows: "Windows", macos: "macOS", ios: "iOS", linux: "Linux" };
 const STATUS = { up: "在线", warn: "不稳定", down: "离线", unknown: "待检测" };
 const latClass = (ms) => !ms ? "" : ms < 300 ? "lat-good" : ms < 800 ? "lat-mid" : "lat-bad";
 async function copy(text) {
@@ -267,9 +268,31 @@ async function viewSub(view) {
     try { await api("/api/me/password", { method: "POST", body: { old: f.get("old"), new: f.get("new") } }); pwForm.reset(); toast("密码已修改"); }
     catch (err) { toast(err.message); }
   });
+  const devBody = h("tbody");
+  async function loadDevices() {
+    const list = await api("/api/me/devices");
+    if (!list.length) {
+      devBody.replaceChildren(h("tr", null, h("td", { colspan: 4, class: "empty" }, "还没有设备登录过 Babel Host 客户端")));
+      return;
+    }
+    devBody.replaceChildren(...list.map((d) => {
+      const off = h("button", { class: "btn sm danger" }, "下线");
+      off.addEventListener("click", busy(off, async () => {
+        if (!confirm(`让「${d.name}」退出登录？这台设备需要重新登录才能继续同步订阅。`)) return;
+        await api(`/api/me/devices/${d.id}`, { method: "DELETE" }); toast("已下线"); await loadDevices();
+      }));
+      return h("tr", null,
+        h("td", null, h("div", { class: "name" }, d.name), h("div", { class: "muted", style: "font-size:12px" }, "首次登录：", fmtTime(d.created_at))),
+        h("td", null, PLATFORM[d.platform] || d.platform || "—"),
+        h("td", { class: "muted", title: fmtTime(d.last_seen_at) }, ago(d.last_seen_at)),
+        h("td", null, off));
+    }));
+  }
+  await loadDevices();
   view.replaceChildren(
     h("div", { class: "head" }, h("div", null, h("h1", null, "我的订阅"),
-      h("p", { class: "muted" }, "所有节点和你的分流规则都在这一条链接里，在每台设备上导入一次即可。"))),
+      h("p", { class: "muted" }, "所有节点和你的分流规则都在这一条链接里，在每台设备上导入一次即可。")),
+      h("a", { class: "btn", href: "/#download" }, "下载客户端")),
     h("div", { class: "card" }, h("h2", null, "订阅链接"),
       h("div", { class: "sub-url" }, urlInput, h("button", { class: "btn primary", onclick: () => copy(urlInput.value) }, "复制"), reset),
       h("p", { class: "hint" }, "这个链接等同于你的账号凭证，不要分享给别人。上次被客户端拉取：", ago(info.last_sub_at))),
@@ -277,7 +300,13 @@ async function viewSub(view) {
       h("ol", { style: "margin:0;padding-left:20px" },
         h("li", null, "FlClash / Clash Verge / Mihomo Party：在「配置」或「订阅」里添加，粘贴上面的链接。"),
         h("li", null, "在「分流规则」页面修改规则并保存后，客户端更新一次订阅即可生效（默认 12 小时自动更新）。"),
-        h("li", null, "规则集文件由客户端自动下载，不需要在每台设备上单独设置。"))),
+        h("li", null, "规则集文件由客户端自动下载，不需要在每台设备上单独设置。"),
+        h("li", null, "也可以用 Babel Host 客户端：登录账号后自动导入并保持同步，不用复制链接。", h("a", { href: "/#download" }, "下载客户端")))),
+    h("div", { class: "card" }, h("h2", null, "我的设备"),
+      h("p", { class: "hint", style: "margin:0 0 10px" }, "登录过 Babel Host 客户端的设备。下线后该设备需要重新登录；修改密码会让所有设备下线。"),
+      h("div", { class: "table-wrap" }, h("table", null,
+        h("thead", null, h("tr", null, h("th", null, "设备"), h("th", null, "系统"), h("th", null, "最近同步"), h("th", null, "操作"))),
+        devBody))),
     h("div", { class: "card" }, h("h2", null, "修改登录密码"), pwForm));
 }
 
@@ -428,7 +457,7 @@ async function viewUsers(view) {
     const self = u.id === me.id;
     return h("tr", null,
       h("td", null, h("div", { class: "name" }, u.username, u.is_admin ? h("span", { class: "tag", style: "margin-left:6px" }, "管理员") : null),
-        h("div", { class: "muted", style: "font-size:12px" }, u.custom_rules ? "自定义规则" : "默认规则")),
+        h("div", { class: "muted", style: "font-size:12px" }, u.custom_rules ? "自定义规则" : "默认规则", u.devices ? ` · ${u.devices} 台客户端` : "")),
       h("td", null, u.enabled ? h("span", { class: "s-up" }, h("span", { class: "dot" }), "正常") : h("span", { class: "s-down" }, h("span", { class: "dot" }), "已停用")),
       h("td", { class: "hide-sm muted" }, ago(u.last_sub_at)),
       h("td", null, h("div", { class: "row" },
@@ -454,6 +483,7 @@ async function viewSettings(view) {
   sec.value = s.smtp_security || "ssl";
   const defTa = h("textarea", { name: "default_override", class: "code", spellcheck: "false", style: "min-height:260px", value: s.default_override });
   const adminTa = h("textarea", { name: "admin_default_override", class: "code", spellcheck: "false", style: "min-height:260px", value: s.admin_default_override, placeholder: "留空则管理员和普通用户使用同一套默认规则" });
+  const noticeTa = h("textarea", { name: "client_notice", maxlength: 500, style: "min-height:72px", value: s.client_notice || "", placeholder: "例如：今晚 23:00 维护，约 10 分钟。留空则不显示" });
   const form = h("form", null,
     h("div", { class: "card" }, h("h2", null, "检测"),
       h("div", { class: "grid3" },
@@ -471,6 +501,8 @@ async function viewSettings(view) {
         inp("smtp_from", "发件人（留空则用 SMTP 用户名）"),
         h("div", { class: "span2" }, inp("alert_to", "收件邮箱（多个用分号隔开）"))),
       h("p", { class: "hint" }, "QQ 邮箱 / 163 邮箱需要在邮箱设置里开启 SMTP 并生成「授权码」，这里填授权码而不是登录密码。")),
+    h("div", { class: "card" }, h("h2", null, "客户端公告"),
+      h("p", { class: "hint", style: "margin:0 0 8px" }, "显示在所有用户的 Babel Host 客户端里，客户端同步时获取，最多 500 字。"), noticeTa),
     h("div", { class: "card" }, h("h2", null, "普通用户的默认分流规则"),
       h("p", { class: "hint", style: "margin:0 0 8px" }, "没有自定义过规则的普通用户都使用这里的内容。"), defTa),
     h("div", { class: "card" }, h("h2", null, "管理员的默认分流规则"),
@@ -485,7 +517,7 @@ async function viewSettings(view) {
       notify_recovery: form.elements.notify_recovery.checked ? 1 : 0, hide_offline: form.elements.hide_offline.checked ? 1 : 0,
       smtp_host: v("smtp_host"), smtp_port: v("smtp_port"), smtp_security: v("smtp_security"), smtp_user: v("smtp_user"),
       smtp_pass: v("smtp_pass"), smtp_from: v("smtp_from"), alert_to: v("alert_to"), default_override: v("default_override"),
-      admin_default_override: v("admin_default_override"),
+      admin_default_override: v("admin_default_override"), client_notice: v("client_notice"),
     };
     try { await api("/api/settings", { method: "PUT", body }); toast("设置已保存"); form.elements.smtp_pass.value = ""; }
     catch (err) { toast(err.message); }

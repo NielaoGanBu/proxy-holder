@@ -158,6 +158,37 @@ nginx -t && systemctl reload nginx
 4. 每个用户在「我的订阅」复制自己的链接导入客户端。
 5. 在「分流规则」编辑覆写，保存后客户端更新订阅即生效。
 
+## 客户端
+
+Babel Host 客户端（Android / Windows / macOS，基于 FlClash，代码在单独的私有仓库）用账号密码登录，登录后自动导入并同步该用户的订阅。用户可以在「我的订阅 → 我的设备」查看和下线登录过的设备；修改密码会让所有设备下线。管理员可以在「系统设置 → 客户端公告」写一段显示在客户端里的公告。
+
+接口（`Authorization: Bearer <token>`，令牌只存 sha256）：
+
+| 接口 | 作用 |
+|---|---|
+| `POST /api/client/login` | `{username, password, device, platform}` → `{token, username, is_admin}`，和网页登录共用失败限流 |
+| `GET /api/client/profile` | `{username, sub_url, update_interval_hours, node_count, notice}` |
+| `POST /api/client/logout` | 注销当前设备 |
+| `GET /api/client/version` | 不需要登录，返回下载目录里的 `manifest.json`，文件名换成完整下载地址；没有时返回 `{"version": null, "files": {}}` |
+| `GET /download/<文件名>` | 下载安装包 |
+
+发布新版本：把安装包和 `manifest.json` 放进 `SUBHUB_DOWNLOAD_DIR`（默认 `/opt/subhub/downloads`，`subhub` 用户要能读），首页「客户端」一节会自动显示下载按钮：
+
+```json
+{
+  "version": "1.0.0",
+  "build": 1,
+  "notes": "首个版本",
+  "files": {
+    "android-arm64": "babel-host-1.0.0-android-arm64-v8a.apk",
+    "windows-x64": "babel-host-1.0.0-windows-x64-setup.exe",
+    "macos-universal": "babel-host-1.0.0-macos-universal.dmg"
+  }
+}
+```
+
+`files` 的键以 `android` / `windows` / `macos` 开头决定放在哪个系统下面，文件名只能包含字母、数字和 `. _ -`。客户端里看到的下载地址形如 `https://sub.example.com/download/babel-host-1.0.0-android-arm64-v8a.apk`。
+
 ## 覆写语法
 
 覆写是一段 YAML，会合并到生成的配置里：
@@ -226,6 +257,7 @@ SUBHUB_DB=/tmp/subhub-dev.db SUBHUB_NO_LOOP=1 SUBHUB_MIHOMO_API=http://127.0.0.1
 | `SUBHUB_MIHOMO_API` | `http://127.0.0.1:9097` |
 | `SUBHUB_MIHOMO_DIR` | `/opt/subhub/data/mihomo` |
 | `SUBHUB_NO_LOOP` | 设置后不启动后台检测循环（调试、演示用） |
+| `SUBHUB_DOWNLOAD_DIR` | `/opt/subhub/downloads`，客户端安装包和 `manifest.json` |
 
 ## 安全
 
