@@ -474,7 +474,8 @@ async def nodes(u=Depends(current_user)):
                     "history": db.loads(r["history"], [])[-30:],
                     **({"server": r["server"]} if u["is_admin"] else {})})
     return {"nodes": out, "last_round": engine.state["last_round"], "running": engine.state["running"],
-            "interval": db.get_int("check_interval", 300), "mihomo_error": engine.state["mihomo_error"]}
+            "interval": db.get_int("check_interval", 300), "mihomo_error": engine.state["mihomo_error"],
+            "checker": engine.state["checker"]}
 
 
 @app.post("/api/check")
@@ -809,7 +810,7 @@ async def delete_invite(iid: int, u=Depends(admin_user)):
 # ---------- admin: settings ----------
 
 SETTING_KEYS = {
-    "check_interval": int, "fail_threshold": int, "test_url": str, "test_timeout": int,
+    "check_interval": int, "fail_threshold": int, "test_timeout": int,
     "source_refresh": int, "notify_recovery": int, "hide_offline": int,
     "smtp_host": str, "smtp_port": int, "smtp_security": str, "smtp_user": str, "smtp_pass": str,
     "smtp_from": str, "alert_to": str, "default_override": str, "admin_default_override": str,

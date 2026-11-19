@@ -15,6 +15,14 @@ import links
 
 MIHOMO_API = os.environ.get("SUBHUB_MIHOMO_API", "http://127.0.0.1:9097")
 MIHOMO_DIR = os.environ.get("SUBHUB_MIHOMO_DIR", "/opt/subhub/data/mihomo")
+# Where node checks run from: the main mihomo, then an optional backup used when the main one is
+# unreachable or every node fails on it. Labels are shown on the node page and in the event log.
+CHECKERS = [{"api": MIHOMO_API, "label": os.environ.get("SUBHUB_MIHOMO_LABEL", "服务器")}]
+if os.environ.get("SUBHUB_MIHOMO_API_BACKUP"):
+    CHECKERS.append({"api": os.environ["SUBHUB_MIHOMO_API_BACKUP"],
+                     "label": os.environ.get("SUBHUB_MIHOMO_BACKUP_LABEL", "备用测速点")})
+# plain HTTP, so the proxied request does not add a TLS handshake of its own
+TEST_URL = "http://cp.cloudflare.com/generate_204"
 ALL_GROUP = "__SUBHUB_ALL__"
 FETCH_UA = "clash.meta/1.19 mihomo/1.19 SubHub"
 HISTORY_LEN = 60
@@ -25,7 +33,8 @@ DELAY_SAMPLES = 3
 _check_lock = asyncio.Lock()
 _sync_lock = asyncio.Lock()
 _wake = asyncio.Event()
-state = {"last_round": 0, "last_refresh": 0, "running": False, "mihomo_error": ""}
+state = {"last_round": 0, "last_refresh": 0, "running": False, "mihomo_error": "", "backup_error": "",
+         "checker": CHECKERS[0]["label"]}
 
 
 # ---------- sources ----------
@@ -99,7 +108,7 @@ def _headers():
     return {"Authorization": f"Bearer {db.get_setting('mihomo_secret')}"}
 
 
-def mihomo_config(nodes):
+def mihomo_config(nodes, api=None):
     # the checker tests every node directly from the server; chain settings only apply to client configs
     proxies = [{k: v for k, v in p.items() if k != "dialer-proxy"} for _, _, p in nodes]
     cfg = {
@@ -111,7 +120,8 @@ def mihomo_config(nodes):
         "unified-delay": True,
         "allow-lan": False,
         "geo-auto-update": False,
-        "external-controller": MIHOMO_API.split("://", 1)[1],
+        # each checker keeps listening where we reach it (127.0.0.1 behind a tunnel, a tailnet address, ...)
+        "external-controller": (api or MIHOMO_API).split("://", 1)[1],
         "secret": db.get_setting("mihomo_secret"),
         "profile": {"store-selected": False, "store-fake-ip": False},
         "proxies": proxies,
@@ -119,6 +129,13 @@ def mihomo_config(nodes):
         "rules": ["MATCH,DIRECT"],
     }
     return yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False)
+
+
+async def _push_config(api, text):
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.put(f"{api}/configs?force=true", json={"payload": text}, headers=_headers())
+        if r.status_code >= 400:
+            raise RuntimeError(r.text[:300])
 
 
 async def sync_mihomo():
@@ -131,14 +148,20 @@ async def sync_mihomo():
             f.write(text)
         os.replace(path + ".tmp", path)
         try:
-            async with httpx.AsyncClient(timeout=30) as c:
-                r = await c.put(f"{MIHOMO_API}/configs?force=true", json={"payload": text}, headers=_headers())
-                if r.status_code >= 400:
-                    raise RuntimeError(r.text[:300])
+            await _push_config(MIHOMO_API, text)
             state["mihomo_error"] = ""
         except Exception as e:
             state["mihomo_error"] = str(e)[:300]
             db.log_event("error", f"测速内核加载配置失败：{state['mihomo_error']}")
+        for ck in CHECKERS[1:]:
+            try:
+                await _push_config(ck["api"], mihomo_config(nodes, ck["api"]))
+                state["backup_error"] = ""
+            except Exception as e:
+                err = str(e)[:300] or type(e).__name__
+                if err != state["backup_error"]:
+                    db.log_event("warn", f"{ck['label']}加载配置失败：{err}")
+                state["backup_error"] = err
         # forget status rows for nodes that no longer exist
         keys = {k for k, _, _ in nodes}
         for row in db.q("select key from node_status"):
@@ -157,17 +180,25 @@ def _median(samples):
     return ok[(len(ok) - 1) // 2] if ok else None
 
 
-async def _delay_all(names, url, timeout):
+async def _delay_all(api, names, url, timeout):
     samples = {n: [] for n in names}
     params = {"url": url, "timeout": str(timeout)}
+    group = f"{api}/group/{up.quote(ALL_GROUP, safe='')}"
     async with httpx.AsyncClient(timeout=timeout / 1000 + 20) as c:
         try:
-            await c.get(f"{MIHOMO_API}/version", headers=_headers())
+            await c.get(f"{api}/version", headers=_headers())
         except httpx.HTTPError:
             return None
+        # a restarted checker comes back with its empty bootstrap config: load the nodes again
+        try:
+            r = await c.get(group, headers=_headers())
+            if names and r.status_code == 200 and r.json().get("all") == ["DIRECT"]:
+                await _push_config(api, mihomo_config(current_nodes(), api))
+        except Exception:
+            pass
         for _ in range(DELAY_SAMPLES):
             try:
-                r = await c.get(f"{MIHOMO_API}/group/{up.quote(ALL_GROUP, safe='')}/delay", params=params, headers=_headers())
+                r = await c.get(f"{group}/delay", params=params, headers=_headers())
                 if r.status_code == 200 and isinstance(r.json(), dict):
                     for k, v in r.json().items():
                         if k in samples and isinstance(v, (int, float)) and v > 0:
@@ -179,7 +210,7 @@ async def _delay_all(names, url, timeout):
         async def one(name):
             async with sem:
                 try:
-                    r = await c.get(f"{MIHOMO_API}/proxies/{up.quote(name, safe='')}/delay", params=params, headers=_headers())
+                    r = await c.get(f"{api}/proxies/{up.quote(name, safe='')}/delay", params=params, headers=_headers())
                     d = r.json().get("delay") if r.status_code == 200 else None
                     if d:
                         samples[name].append(int(d))
@@ -207,10 +238,23 @@ async def _check_round():
     rows = db.q("select * from node_status")
     if not rows:
         return
-    url = db.get_setting("test_url")
     timeout = db.get_int("test_timeout", 5000)
     threshold = max(1, db.get_int("fail_threshold", 3))
-    results = await _delay_all([r["name"] for r in rows], url, timeout)
+    names = [r["name"] for r in rows]
+    results, used = None, None
+    for ck in CHECKERS:
+        res = await _delay_all(ck["api"], names, TEST_URL, timeout)
+        if res is None:
+            continue
+        results, used = res, ck
+        if res or len(rows) < 3:
+            break
+    if used and used["label"] != state["checker"]:
+        if used is CHECKERS[0]:
+            db.log_event("info", f"{used['label']}恢复，已切回{used['label']}测速")
+        else:
+            db.log_event("warn", f"{CHECKERS[0]['label']}不可用或所有节点都检测失败，改用{used['label']}测速")
+        state["checker"] = used["label"]
     if results is None:
         db.log_event("warn", "测速内核无法访问，本轮检测跳过")
         return

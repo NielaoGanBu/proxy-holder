@@ -409,7 +409,7 @@ async function viewNodes(view) {
     srcSel.replaceChildren(h("option", { value: "" }, "全部来源"), ...srcs.map((s) => h("option", { value: s }, s)));
     srcSel.value = srcs.includes(cur) ? cur : "";
     meta.textContent = (data.running ? "正在检测… " : "") +
-      `上次检测：${ago(data.last_round)}，每 ${Math.round(data.interval / 60)} 分钟检测一次。延迟为服务器到节点的测速结果。`;
+      `上次检测：${ago(data.last_round)}，每 ${Math.round(data.interval / 60)} 分钟检测一次。延迟是从${data.checker || "服务器"}测到节点的结果。`;
     if (data.mihomo_error && me.is_admin) meta.append(h("span", { class: "err" }, ` 测速内核错误：${data.mihomo_error}`));
     draw();
   }
@@ -718,7 +718,6 @@ async function viewSettings(view) {
         h("label", null, "检测间隔（分钟）", h("input", { name: "check_interval_min", type: "number", min: 1, value: Math.round(s.check_interval / 60) })),
         inp("fail_threshold", "连续失败几次判定离线", { type: "number", min: 1 }),
         inp("test_timeout", "单次超时（毫秒）", { type: "number", min: 1000, step: 500 }),
-        h("div", { class: "span2" }, inp("test_url", "测速地址")),
         h("label", null, "订阅自动更新间隔（小时）", h("input", { name: "source_refresh_h", type: "number", min: 1, value: Math.round(s.source_refresh / 3600) }))),
       h("div", { class: "row", style: "margin-top:12px;gap:20px" }, chk("notify_recovery", "节点恢复时也发邮件"), chk("hide_offline", "订阅中隐藏已离线的节点"))),
     h("div", { class: "card" }, h("h2", null, "邮件发信"),
@@ -742,7 +741,7 @@ async function viewSettings(view) {
     const v = (n) => form.elements[n].value;
     const body = {
       check_interval: Math.max(1, +v("check_interval_min")) * 60, fail_threshold: v("fail_threshold"), test_timeout: v("test_timeout"),
-      test_url: v("test_url"), source_refresh: Math.max(1, +v("source_refresh_h")) * 3600,
+      source_refresh: Math.max(1, +v("source_refresh_h")) * 3600,
       notify_recovery: form.elements.notify_recovery.checked ? 1 : 0, hide_offline: form.elements.hide_offline.checked ? 1 : 0,
       smtp_host: v("smtp_host"), smtp_port: v("smtp_port"), smtp_security: v("smtp_security"), smtp_user: v("smtp_user"),
       smtp_pass: v("smtp_pass"), smtp_from: v("smtp_from"), alert_to: v("alert_to"), default_override: v("default_override"),

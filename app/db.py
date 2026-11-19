@@ -96,7 +96,6 @@ create index if not exists email_codes_email on email_codes(email);
 DEFAULT_SETTINGS = {
     "check_interval": "300",
     "fail_threshold": "3",
-    "test_url": "https://www.gstatic.com/generate_204",
     "test_timeout": "5000",
     "source_refresh": "21600",
     "notify_recovery": "1",
