@@ -1,0 +1,18 @@
+[Unit]
+Description=Babel Host remote mihomo checker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=babel-speedcheck
+Group=babel-speedcheck
+ExecStart=/opt/babel-speedcheck/mihomo -d /var/lib/babel-speedcheck -f /var/lib/babel-speedcheck/config.yaml
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/babel-speedcheck
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

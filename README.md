@@ -148,6 +148,8 @@ nginx -t && systemctl reload nginx
 
 `nginx-subhub.conf` 里第二个 `server` 块是把同机 S-UI 的订阅转发到 `proxy.example.com/sub/` 的示例，`certbot-deploy-hook.sh` 里重启 s-ui 的那行同理，不需要就删掉。
 
+若需要用另一台 VPS 发起节点测速（比如放在国内，测出中国到节点的延迟），参见[远程测速部署](deploy/remote-checker/README.md)。它通过 SSH 隧道连接 mihomo 控制 API。
+
 ## 使用
 
 1. 管理员登录 `/app`，在「节点来源」添加机场订阅或节点链接。
