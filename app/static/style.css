@@ -100,9 +100,9 @@ th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--lin
 th { font-size: 12px; color: var(--muted); font-weight: 500; white-space: nowrap; }
 tr:last-child td { border-bottom: 0; }
 td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.node-name { min-width: 128px; overflow-wrap: anywhere; }
-.target-note { margin: 0 0 8px; }
-.target-metric > .muted { font-size: 12px; }
+.node-name { min-width: 114px; overflow-wrap: anywhere; }
+.tcp-note { margin: 0 0 8px; }
+.tcp-result > .muted { font-size: 12px; }
 .name { font-weight: 500; word-break: break-all; }
 .name-row { display: flex; align-items: center; gap: 4px; }
 .icon-btn { flex: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; }

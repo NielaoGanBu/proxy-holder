@@ -9,7 +9,7 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from statistics import median
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
@@ -20,6 +20,7 @@ import db
 import engine
 import mailer
 import subgen
+import tcp_probe
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 db.init()
@@ -278,11 +279,12 @@ async def delete_my_device(did: int, u=Depends(current_user)):
 @app.get("/api/nodes")
 async def nodes(u=Depends(current_user)):
     srcs = {s["id"]: s["name"] for s in db.q("select id,name from sources")}
-    order = {k: i for i, (k, _, _) in enumerate(engine.current_nodes())}
+    configs = engine.current_nodes()
+    order = {k: i for i, (k, _, _) in enumerate(configs)}
+    endpoints = {k: tcp_probe.endpoint(p) for k, _, p in configs}
     rows = sorted(db.q("select * from node_status order by source_id, rowid"),
                   key=lambda r: order.get(r["key"], len(order)))
     renamed = {r["key"] for r in db.q("select key from node_names")}
-    targets = {key: db.get_setting(key) for key in db.TARGET_URLS}
     out = []
     for r in rows:
         orig = re.sub(r"#\d+$", "", r["key"].split(":", 1)[1]) if ":" in r["key"] else r["name"]
@@ -291,25 +293,23 @@ async def nodes(u=Depends(current_user)):
                     "source": srcs.get(r["source_id"], ""), "status": r["status"], "latency": r["latency"],
                     "last_check": r["last_check"], "last_change": r["last_change"],
                     "history": db.loads(r["history"], [])[-30:],
-                    "target_metrics": _target_metrics(db.loads(r["target_checks"], {}), targets),
+                    "tcp": _tcp_metrics(db.loads(r["tcp_checks"], {}), endpoints.get(r["key"])),
                     **({"server": r["server"]} if u["is_admin"] else {})})
     return {"nodes": out, "last_round": engine.state["last_round"], "running": engine.state["running"],
-            "enabled_targets": [k for k, url in targets.items() if url],
+            "tcp_enabled": bool(engine.TCP_PROBE_CONFIG), "tcp_available": engine.state["tcp_probe_available"],
             "interval": db.get_int("check_interval", 300), "mihomo_error": engine.state["mihomo_error"]}
 
 
-def _target_metrics(checks, targets):
-    metrics = {}
-    for key, url in targets.items():
-        check = checks.get(key, {})
-        if not url or check.get("url") != url or not check.get("samples"):
-            continue
-        samples = check["samples"]
-        successful = [delay for delay in samples if delay > 0]
-        metrics[key] = {"latency": median(successful) if successful else None,
-                        "failed": len(samples) - len(successful), "total": len(samples),
-                        "checked_at": check["checked_at"]}
-    return metrics
+def _tcp_metrics(check, endpoint):
+    if endpoint is None:
+        return None
+    if check.get("endpoint") != list(endpoint):
+        return {"total": 0}
+    samples = check["samples"]
+    successful = [value for value in samples if type(value) is int]
+    return {"total": len(samples), "failed": len(samples) - len(successful),
+            "latency": median(successful) if successful else None, "last": check["last"],
+            "checked_at": check["checked_at"]}
 
 
 @app.post("/api/check")
@@ -590,7 +590,6 @@ async def delete_user(uid: int, u=Depends(admin_user)):
 # ---------- admin: settings ----------
 
 SETTING_KEYS = {
-    **dict.fromkeys(db.TARGET_URLS, str),
     "check_interval": int, "fail_threshold": int, "test_url": str, "test_timeout": int,
     "source_refresh": int, "notify_recovery": int, "hide_offline": int,
     "smtp_host": str, "smtp_port": int, "smtp_security": str, "smtp_user": str, "smtp_pass": str,
@@ -609,20 +608,6 @@ async def get_settings(u=Depends(admin_user)):
 
 @app.put("/api/settings")
 async def put_settings(body: dict, u=Depends(admin_user)):
-    for key in db.TARGET_URLS.keys() & body.keys():
-        value = body[key]
-        if not isinstance(value, str):
-            raise HTTPException(400, "目标地址必须是 HTTPS URL 或留空")
-        body[key] = value.strip()
-        if not body[key]:
-            continue
-        try:
-            url = urlsplit(body[key])
-            if (url.scheme != "https" or not url.hostname or url.username is not None or url.fragment
-                    or any(c.isspace() for c in body[key])):
-                raise ValueError
-        except ValueError:
-            raise HTTPException(400, "目标地址必须是 HTTPS URL，且不能包含账号或片段")
     for k, v in body.items():
         if k not in SETTING_KEYS:
             continue

@@ -20,3 +20,33 @@
 ## 回退
 
 移走 `subhub.service.d/50-shanghai-checker.conf`，重载 systemd 并重启 `subhub.service`。确认面板、节点状态和订阅恢复后，可停用 `babel-shanghai-restore.timer` 和 `babel-shanghai-tunnel.service`。
+
+## 独立 TCP 探针
+
+TCP 直测可独立于上面的远程 mihomo 使用。想把完整节点凭据只留在源站时，使用源站本地 mihomo，并在另一台 VPS 部署以下探针。已启用的远程 mihomo 仍会接收代理测速所需的完整配置，回退步骤见上节。
+
+1. 在探针机器安装 Python 3，把 `app/tcp_probe.py` 安装为 `/opt/babel-tcp-probe/tcp_probe.py`，文件和目录由 root 所有。创建无 sudo 权限、禁止密码登录的专用 SSH 用户。该账号需要可执行强制命令的 Shell。
+2. 给源站 `subhub` 用户准备独立的 SSH 密钥。探针机器的专用账号只授权该公钥，`authorized_keys` 行前缀使用 `restrict,command="/usr/bin/python3 -I /opt/babel-tcp-probe/tcp_probe.py"`。这条密钥只能运行探针。
+3. 在源站创建 `/etc/babel-shanghai/tcp-probe.ssh.conf`。配置文件和固定指纹文件应由 root 管理，供 `subhub` 读取。专用私钥设为 `subhub` 所有，权限为 `600`。
+
+   ```sshconfig
+   Host babel-tcp-probe
+       HostName checker.example.com
+       User babel-tcp-probe
+       IdentityFile /etc/babel-shanghai/tcp_ed25519
+       IdentitiesOnly yes
+       UserKnownHostsFile /etc/babel-shanghai/known_hosts
+       GlobalKnownHostsFile /dev/null
+       StrictHostKeyChecking yes
+   ```
+
+4. 在源站的 `subhub.service` drop-in 中设置 `Environment=SUBHUB_TCP_PROBE_SSH_CONFIG=/etc/babel-shanghai/tcp-probe.ssh.conf`，在维护窗口重载 systemd 并重启应用。移除此环境变量并重启即可停用 TCP 直测。
+
+切换前可用空批次验证 SSH 密钥和探针入口，预期输出为 `[]`。
+
+```bash
+printf '%s\n' '{"targets":[],"timeout_ms":5000}' |
+  sudo -u subhub ssh -F /etc/babel-shanghai/tcp-probe.ssh.conf -T babel-tcp-probe
+```
+
+探针在本地解析节点主机名，仅连接解析得到的公网单播地址，耗时从 TCP connect 开始计算。每轮每个不同的端点只连接一次。握手超时、拒绝连接或其他连接错误计入失败率，DNS 无结果和 SSH 探针不可用时跳过样本。
