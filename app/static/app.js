@@ -99,14 +99,19 @@ const ROUTES = [
   { id: "settings", name: "系统设置", render: viewSettings, admin: true },
   { id: "events", name: "事件日志", render: viewEvents, admin: true },
 ];
+let shownRoute = null, routeSeq = 0;
 function showLogin() {
   me = null; clearInterval(refreshTimer);
+  routeSeq++; shownRoute = null; $("#view").replaceChildren();
   $("#app").classList.add("hidden"); $("#login").classList.remove("hidden");
 }
 async function boot() {
   try { me = await api("/api/me"); } catch { return showLogin(); }
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
   $("#who").textContent = me.username + (me.is_admin ? "（管理员）" : "");
+  const nav = $("#nav"); nav.classList.remove("pill-ready");
+  nav.replaceChildren(h("span", { class: "nav-pill", "aria-hidden": "true" }),
+    ...ROUTES.filter((r) => !r.admin || me.is_admin).map((x) => h("a", { href: "#" + x.id, "data-id": x.id }, x.name)));
   route();
 }
 function route() {
@@ -114,9 +119,88 @@ function route() {
   const allowed = ROUTES.filter((r) => !r.admin || me.is_admin);
   const id = location.hash.slice(1) || "nodes";
   const r = allowed.find((x) => x.id === id) || allowed[0];
-  const nav = $("#nav"); nav.replaceChildren(...allowed.map((x) => h("a", { href: "#" + x.id, class: x === r ? "active" : "" }, x.name)));
-  const view = $("#view"); view.replaceChildren(h("p", { class: "muted" }, "加载中…"));
-  r.render(view).catch((e) => view.replaceChildren(h("p", { class: "err" }, e.message)));
+  setNav(r.id);
+  const view = $("#view"), cur = $(".page:not(.leaving)", view);
+  // route() is also called after saving to reload the current tab: swap that in place, no animation
+  const reload = r === shownRoute && cur && !cur.classList.contains("skeleton");
+  const my = ++routeSeq, page = h("div", { class: "page" });
+  let skelTimer = 0, skelAt = 0;
+  const showSkeleton = (instant) => { swapPage(skeleton(), instant); skelAt = performance.now(); };
+  if (!reload) {
+    shownRoute = null;
+    if (!cur) showSkeleton(true);
+    // keep the old tab for a moment so fast responses don't show a skeleton at all
+    else skelTimer = setTimeout(() => { if (my === routeSeq) showSkeleton(); }, 120);
+  }
+  r.render(page).catch((e) => page.replaceChildren(h("p", { class: "err" }, e.message))).then(async () => {
+    clearTimeout(skelTimer);
+    // once a skeleton is up, keep it for at least 300 ms so it doesn't blink
+    const wait = skelAt ? 300 - (performance.now() - skelAt) : 0;
+    if (wait > 0) await new Promise((res) => setTimeout(res, wait));
+    if (my !== routeSeq) return;
+    shownRoute = r;
+    swapPage(page, reload);
+  });
+}
+function setNav(id) {
+  const nav = $("#nav");
+  let active = null;
+  for (const a of nav.querySelectorAll("a")) {
+    const on = a.dataset.id === id;
+    a.classList.toggle("active", on);
+    if (on) { a.setAttribute("aria-current", "page"); active = a; } else a.removeAttribute("aria-current");
+  }
+  placePill();
+  if (active && nav.scrollWidth > nav.clientWidth) {
+    nav.scrollTo({ left: active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2, behavior: reduceMotion.matches ? "auto" : "smooth" });
+  }
+}
+function placePill(jump) {
+  const nav = $("#nav"), pill = $(".nav-pill", nav), a = $("a.active", nav);
+  if (!pill || !a) return;
+  if (jump) nav.classList.remove("pill-ready");
+  pill.style.width = a.offsetWidth + "px";
+  pill.style.transform = `translateX(${a.offsetLeft}px)`;
+  if (!nav.classList.contains("pill-ready")) { void pill.offsetWidth; nav.classList.add("pill-ready"); }
+}
+window.addEventListener("resize", () => placePill(true));
+
+// ---------- tab transitions ----------
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function skeleton() {
+  const lines = (ws) => ws.map((w) => h("div", { class: "sk sk-line", style: `width:${w}%` }));
+  return h("div", { class: "page skeleton", role: "status", "aria-label": "加载中" },
+    h("div", { class: "head" }, h("div", { style: "flex:1" }, h("div", { class: "sk sk-title" }), h("div", { class: "sk sk-sub" }))),
+    h("div", { class: "card" }, lines([92, 78, 85, 64, 88, 72])),
+    h("div", { class: "card" }, lines([80, 66, 74])));
+}
+// Replace the current page with `next`. The old page is pinned in place and fades out while the new one
+// fades in: a skeleton as a whole, real content block by block (header, stat tiles, cards).
+function swapPage(next, instant) {
+  const view = $("#view");
+  view.querySelectorAll(".page.leaving").forEach((el) => el.remove());
+  // finish our own transitions only; the skeleton shimmer is an infinite CSS animation and finish() would throw
+  view.getAnimations({ subtree: true }).forEach((a) => { if (!(a instanceof CSSAnimation)) a.finish(); });
+  const old = $(".page", view);
+  if (!old || instant) { view.replaceChildren(next); return; }
+  const vr = view.getBoundingClientRect(), r = old.getBoundingClientRect();
+  view.style.minHeight = view.offsetHeight + "px";
+  old.classList.add("leaving"); old.inert = true;
+  Object.assign(old.style, { position: "absolute", top: r.top - vr.top + "px", left: r.left - vr.left + "px", width: r.width + "px", pointerEvents: "none" });
+  view.append(next);
+  const easeOut = "cubic-bezier(.2,.8,.2,1)";
+  old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" });
+  let total;
+  if (reduceMotion.matches || next.classList.contains("skeleton")) {
+    next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 40, easing: easeOut, fill: "backwards" });
+    total = 200;
+  } else {
+    const blocks = [...next.children].flatMap((c) => c.matches(".stats, .editor-layout, form") ? [...c.children] : [c]);
+    blocks.forEach((b, i) => b.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }],
+      { duration: 280, delay: 60 + Math.min(i, 8) * 45, easing: easeOut, fill: "backwards" }));
+    total = 60 + Math.min(blocks.length, 9) * 45 + 280;
+  }
+  setTimeout(() => { old.remove(); if (!$(".page.leaving", view)) view.style.minHeight = ""; }, total + 50);
 }
 window.addEventListener("hashchange", () => me && route());
 $("#login-form").addEventListener("submit", async (e) => {
@@ -245,7 +329,8 @@ async function viewNodes(view) {
     draw();
   }
   await load();
-  refreshTimer = setInterval(() => load().catch(() => {}), 30000);
+  // the page is built off-screen and may be dropped if the user switches tabs first: stop polling once it's gone
+  const timer = refreshTimer = setInterval(() => view.isConnected ? load().catch(() => {}) : clearInterval(timer), 30000);
 }
 
 async function viewSub(view) {
