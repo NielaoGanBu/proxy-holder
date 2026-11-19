@@ -69,6 +69,28 @@ create table if not exists client_devices(
   last_seen_at integer not null default 0
 );
 create index if not exists client_devices_user on client_devices(user_id);
+create table if not exists invites(
+  id integer primary key autoincrement,
+  code text unique not null,
+  created_by integer not null,
+  note text not null default '',
+  max_uses integer not null default 1,
+  uses integer not null default 0,
+  expires_at integer not null default 0,
+  created_at integer not null
+);
+create table if not exists email_codes(
+  id integer primary key autoincrement,
+  email text not null,
+  invite_id integer not null,
+  code_hash text not null,
+  ip text not null default '',
+  attempts integer not null default 0,
+  used integer not null default 0,
+  expires_at integer not null,
+  created_at integer not null
+);
+create index if not exists email_codes_email on email_codes(email);
 """
 
 DEFAULT_SETTINGS = {
@@ -124,6 +146,15 @@ def x(sql, args=()):
         return cur.lastrowid
 
 
+def xc(sql, args=()):
+    """Like x() but returns the number of changed rows (for compare-and-set updates)."""
+    with _lock:
+        c = conn()
+        cur = c.execute(sql, args)
+        c.commit()
+        return cur.rowcount
+
+
 def init():
     conn()
     cols = {r["name"] for r in q("pragma table_info(sources)")}
@@ -131,6 +162,14 @@ def init():
         x("alter table sources add column chain integer not null default 0")
     if "exclusive" not in cols:
         x("alter table sources add column exclusive integer not null default 0")
+    ucols = {r["name"] for r in q("pragma table_info(users)")}
+    if "email" not in ucols:
+        x("alter table users add column email text not null default ''")
+    if "invited_by" not in ucols:
+        x("alter table users add column invited_by integer not null default 0")
+    if "invite_id" not in ucols:
+        x("alter table users add column invite_id integer not null default 0")
+    x("create unique index if not exists users_email on users(email) where email<>''")
     for k, v in DEFAULT_SETTINGS.items():
         x("insert or ignore into settings(key,value) values(?,?)", (k, v))
     x("insert or ignore into settings(key,value) values('secret_key',?)", (secrets.token_urlsafe(48),))

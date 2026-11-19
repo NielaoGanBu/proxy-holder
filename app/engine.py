@@ -236,25 +236,35 @@ async def _alert(went_down, recovered, threshold):
             db.log_event("info", f"节点恢复：{r['name']}")
         return
     srcs = {s["id"]: s["name"] for s in db.q("select id,name from sources")}
-    lines = []
+    sections = []
     if went_down:
-        lines.append(f"以下 {len(went_down)} 个节点连续 {threshold} 次检测失败，已判定为离线：")
-        lines += [f"  ✗ {r['name']}  [{srcs.get(r['source_id'], '?')}]  {r['server']}" for r in went_down]
-        lines.append("")
+        sections.append({"title": f"离线 · {len(went_down)} 个", "tone": "bad", "items": [
+            (r["name"], f"{srcs.get(r['source_id'], '?')} · {r['server']}", "离线") for r in went_down]})
     if recovered:
-        lines.append(f"以下 {len(recovered)} 个节点已恢复：")
-        lines += [f"  ✓ {r['name']}  [{srcs.get(r['source_id'], '?')}]  {d} ms" for r, d in recovered]
-        lines.append("")
+        sections.append({"title": f"已恢复 · {len(recovered)} 个", "tone": "ok", "items": [
+            (r["name"], srcs.get(r["source_id"], "?"), f"{d} ms") for r, d in recovered]})
     total = db.one("select count(*) n, sum(status='up') up from node_status")
-    lines.append(f"当前在线 {total['up'] or 0} / {total['n']} 个节点。")
-    lines.append(f"检测时间：{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}")
-    subject = (f"[Babel Host] {len(went_down)} 个节点离线" if went_down else f"[Babel Host] {len(recovered)} 个节点恢复")
+    if went_down and recovered:
+        title = f"{len(went_down)} 个节点离线，{len(recovered)} 个恢复"
+    elif went_down:
+        title = f"{len(went_down)} 个节点离线"
+    else:
+        title = f"{len(recovered)} 个节点已恢复"
+    text, html = mailer.render(
+        title,
+        f"下面的节点连续 {threshold} 次检测失败，已判定为离线。" if went_down
+        else "下面这些节点重新通过了检测。",
+        facts=[("当前在线", f"{total['up'] or 0} / {total['n']} 个节点"),
+               ("检测时间", time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()))],
+        sections=sections,
+        footer="你收到这封邮件，是因为这个地址填在 Babel Host「系统设置 → 邮件提醒」的收件邮箱里。")
+    subject = f"[Babel Host] {title}"
     for r in went_down:
         db.log_event("error", f"节点离线：{r['name']}")
     for r, _ in recovered:
         db.log_event("info", f"节点恢复：{r['name']}")
     try:
-        await mailer.send(subject, "\n".join(lines))
+        await mailer.send(subject, text, html)
         db.log_event("info", f"已发送提醒邮件：{subject}")
     except Exception as e:
         db.log_event("error", f"提醒邮件发送失败：{e}")
