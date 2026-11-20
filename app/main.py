@@ -402,6 +402,31 @@ async def client_profile(request: Request, ud=Depends(client_device)):
             "notice": db.get_setting("client_notice", "") or ""}
 
 
+CLIENT_DELAY_MAX_NAMES = 500
+CLIENT_DELAY_FRESH = 15
+_client_delay = {"at": 0.0, "tested": frozenset(), "results": {}}
+_client_delay_lock = asyncio.Lock()
+
+
+@app.post("/api/client/delay")
+async def client_delay(body: dict, ud=Depends(client_device)):
+    """The app's latency test, run from the server's checkers instead of the phone.
+
+    One test runs at a time, and a result less than CLIENT_DELAY_FRESH seconds old that covers the
+    asked nodes is reused, so many users pressing the button cost one round on the checkers."""
+    names = body.get("names")
+    if not isinstance(names, list) or len(names) > CLIENT_DELAY_MAX_NAMES:
+        raise HTTPException(400, f"names 必须是不超过 {CLIENT_DELAY_MAX_NAMES} 项的列表")
+    names = list(dict.fromkeys(_clip(n, 200) for n in names if isinstance(n, str) and n.strip()))
+    async with _client_delay_lock:
+        cache = _client_delay
+        if time.time() - cache["at"] > CLIENT_DELAY_FRESH or not set(names) <= cache["tested"]:
+            results = await engine.delay_for_client(names, db.get_int("test_timeout", 5000))
+            cache.update(at=time.time(), tested=frozenset(names), results=results)
+        results = cache["results"]
+    return {"delays": {n: results[n] for n in names if n in results}}
+
+
 @app.post("/api/client/logout")
 async def client_logout(ud=Depends(client_device)):
     db.x("delete from client_devices where id=?", (ud[1]["id"],))
