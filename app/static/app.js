@@ -94,6 +94,7 @@ const ROUTES = [
   { id: "nodes", name: "节点状态", render: viewNodes },
   { id: "sub", name: "我的订阅", render: viewSub },
   { id: "rules", name: "分流规则", render: viewRules },
+  { id: "download", name: "下载客户端", render: viewDownload },
   { id: "sources", name: "节点来源", render: viewSources, admin: true },
   { id: "users", name: "用户管理", render: viewUsers, admin: true },
   { id: "settings", name: "系统设置", render: viewSettings, admin: true },
@@ -474,7 +475,7 @@ async function viewSub(view) {
   view.replaceChildren(
     h("div", { class: "head" }, h("div", null, h("h1", null, "我的订阅"),
       h("p", { class: "muted" }, "所有节点和你的分流规则都在这一条链接里，在每台设备上导入一次即可。")),
-      h("a", { class: "btn", href: "/#download" }, "下载客户端")),
+      h("a", { class: "btn", href: "#download" }, "下载客户端")),
     h("div", { class: "card" }, h("h2", null, "订阅链接"),
       h("div", { class: "sub-url" }, urlInput, h("button", { class: "btn primary", onclick: () => copy(urlInput.value) }, "复制"), reset),
       h("p", { class: "hint" }, "这个链接等同于你的账号凭证，不要分享给别人。上次被客户端拉取：", ago(info.last_sub_at))),
@@ -483,13 +484,59 @@ async function viewSub(view) {
         h("li", null, "FlClash / Clash Verge / Mihomo Party：在「配置」或「订阅」里添加，粘贴上面的链接。"),
         h("li", null, "在「分流规则」页面修改规则并保存后，客户端更新一次订阅即可生效（默认 12 小时自动更新）。"),
         h("li", null, "规则集文件由客户端自动下载，不需要在每台设备上单独设置。"),
-        h("li", null, "也可以用 Babel Host 客户端：登录账号后自动导入并保持同步，不用复制链接。", h("a", { href: "/#download" }, "下载客户端")))),
+        h("li", null, "也可以用 Babel Host 客户端：登录账号后自动导入并保持同步，不用复制链接。", h("a", { href: "#download" }, "下载客户端")))),
     h("div", { class: "card" }, h("h2", null, "我的设备"),
       h("p", { class: "hint", style: "margin:0 0 10px" }, "登录过 Babel Host 客户端的设备。下线后该设备需要重新登录；修改密码会让所有设备下线。"),
       h("div", { class: "table-wrap" }, h("table", null,
         h("thead", null, h("tr", null, h("th", null, "设备"), h("th", null, "系统"), h("th", null, "最近同步"), h("th", null, "操作"))),
         devBody))),
     h("div", { class: "card" }, h("h2", null, "修改登录密码"), pwForm));
+}
+
+// ---------- 下载客户端：和首页一样按 /api/client/version 的 manifest 出按钮 ----------
+// files 的键形如 android-arm64、windows-setup、macos-amd64：前缀决定放进哪张卡片，后缀决定按钮文字
+const DL_OS = [
+  { os: "android", name: "Android", prefixes: ["android"], req: "Android 7.0 及以上 · 64 位",
+    tip: "安装时如果提示「未知来源」，在弹出的设置里允许浏览器安装应用即可。" },
+  { os: "windows", name: "Windows", prefixes: ["windows", "win"], req: "Windows 10 / 11 · 64 位",
+    tip: "安装包暂未签名。SmartScreen 拦截时点「更多信息」→「仍要运行」。第一次连接需要允许安装辅助服务。" },
+  { os: "macos", name: "macOS", prefixes: ["macos", "mac", "darwin"], req: "macOS 11 及以上 · Apple 芯片 / Intel",
+    tip: "暂未签名。第一次打开时在「应用程序」里右键 BabelHost →「打开」；如果提示「已损坏」，在终端运行：",
+    cmd: "xattr -dr com.apple.quarantine /Applications/BabelHost.app" },
+];
+const DL_LABEL = { arm64: "ARM64", "arm64-v8a": "ARM64", amd64: "64 位", x64: "64 位", x86_64: "x86_64",
+  universal: "通用版", setup: "安装版", portable: "便携版", zip: "压缩包" };
+const DL_MAC = { arm64: "Apple 芯片", amd64: "Intel", x64: "Intel", x86_64: "Intel" };
+// the most likely pick comes first and gets the primary button: Apple chips before Intel, installer before zip
+const DL_PREFER = ["arm64", "arm64-v8a", "setup", "universal", "amd64", "x64", "x86_64", "portable", "zip"];
+const dlRank = (k) => { const i = DL_PREFER.indexOf(k.slice(k.indexOf("-") + 1)); return i < 0 ? DL_PREFER.length : i; };
+
+async function viewDownload(view) {
+  const v = await api("/api/client/version");
+  const files = (v && v.files) || {};
+  const keys = Object.keys(files);
+  const cards = DL_OS.map((o) => {
+    const mine = keys.filter((k) => o.prefixes.some((p) => k === p || k.startsWith(p + "-")))
+      .sort((a, b) => dlRank(a) - dlRank(b));
+    const buttons = mine.map((k, i) => {
+      const suffix = k.includes("-") ? k.slice(k.indexOf("-") + 1) : "";
+      const label = mine.length > 1 ? (o.os === "macos" && DL_MAC[suffix]) || DL_LABEL[suffix] || suffix : `${o.name} 版`;
+      return h("a", { class: "btn" + (i === 0 ? " primary" : ""), href: files[k] }, `下载 ${label}`);
+    });
+    return h("div", { class: "card dl-card" },
+      h("h2", null, o.name),
+      h("p", { class: "muted dl-req" }, o.req),
+      h("div", { class: "dl-actions" }, ...(buttons.length ? buttons : [h("span", { class: "muted" }, "即将推出")])),
+      h("p", { class: "hint" }, o.tip),
+      o.cmd ? h("div", { class: "dl-cmd" }, h("code", null, o.cmd), h("button", { class: "btn sm", onclick: () => copy(o.cmd) }, "复制")) : null);
+  });
+  view.replaceChildren(
+    h("div", { class: "head" }, h("div", null, h("h1", null, "下载客户端"),
+      h("p", { class: "muted" }, v && v.version
+        ? `最新版本 v${v.version}。用账号密码登录后自动导入订阅并保持同步，网页上改的规则客户端会自己跟上。`
+        : "客户端即将推出。"))),
+    v && v.notes ? h("div", { class: "card" }, h("h2", null, "更新内容"), h("p", { style: "margin:0" }, v.notes)) : null,
+    h("div", { class: "dl-grid" }, ...cards));
 }
 
 async function viewRules(view) {

@@ -57,6 +57,16 @@ input[readonly] { background: var(--bg); color: var(--muted); }
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 20px; padding: 0 20px; height: 56px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 16px; white-space: nowrap; }
 .brand.big { font-size: 22px; }
+a.brand { color: var(--text); text-decoration: none; border-radius: 8px; transition: opacity .15s; }
+a.brand:hover { opacity: .75; }
+a.brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.dl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.dl-grid .card { margin-bottom: 0; display: flex; flex-direction: column; }
+.dl-card h2 { margin: 0 0 4px; }
+.dl-req { margin: 0; font-size: 13px; }
+.dl-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 10px; }
+.dl-cmd { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; }
+.dl-cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .logo { display: block; width: 26px; height: 26px; border-radius: 7px; flex: none; }
 .brand.big .logo { width: 32px; height: 32px; border-radius: 9px; }
 .nav { position: relative; display: flex; gap: 2px; flex: 1; overflow-x: auto; scrollbar-width: none; }
