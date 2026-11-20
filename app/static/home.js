@@ -32,10 +32,13 @@
 
   // ---------- 客户端下载：按 /api/client/version 的 manifest 填按钮 ----------
   // files 的键形如 android-arm64、windows-x64、macos-universal：前缀决定放进哪张卡片，后缀决定按钮文字
-  const ARCH = { arm64: "ARM64", "arm64-v8a": "ARM64", armv7: "ARMv7", "armeabi-v7a": "ARMv7", x86_64: "x86_64", x64: "64 位",
+  const ARCH = { arm64: "ARM64", "arm64-v8a": "ARM64", armv7: "ARMv7", "armeabi-v7a": "ARMv7", x86_64: "x86_64", x64: "64 位", amd64: "64 位",
     universal: "通用版", apple: "Apple 芯片", intel: "Intel", setup: "安装版", portable: "便携版", zip: "压缩包" };
   const OS_PREFIX = { android: ["android"], windows: ["windows", "win"], macos: ["macos", "mac", "darwin"] };
   const OS_NAME = { android: "Android", windows: "Windows", macos: "macOS" };
+  // 最常用的排第一个（主按钮）：Apple 芯片在 Intel 前，安装版在压缩包前
+  const PREFER = ["arm64", "arm64-v8a", "setup", "universal", "amd64", "x64", "x86_64", "portable", "zip"];
+  const rank = (k) => { const i = PREFER.indexOf(k.slice(k.indexOf("-") + 1)); return i < 0 ? PREFER.length : i; };
   fetch("/api/client/version", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((v) => {
     if (!v || !v.version || !v.files) return;
     $("#dl-version").textContent = `最新版本 v${v.version}`;
@@ -43,7 +46,8 @@
     const keys = Object.keys(v.files);
     $$(".dl-card").forEach((card) => {
       const os = card.dataset.os;
-      const mine = keys.filter((k) => OS_PREFIX[os].some((p) => k === p || k.startsWith(p + "-")));
+      const mine = keys.filter((k) => OS_PREFIX[os].some((p) => k === p || k.startsWith(p + "-")))
+        .sort((a, b) => rank(a) - rank(b));
       if (!mine.length) return;
       const multi = mine.length > 1;
       card.querySelector(".dl-actions").replaceChildren(...mine.map((k, i) => {
@@ -51,7 +55,7 @@
         const suffix = k.slice(k.indexOf("-") + 1);
         a.className = "btn" + (i === 0 ? " primary" : "");
         a.href = v.files[k];
-        const label = (os === "macos" && { arm64: "Apple 芯片", x64: "Intel", x86_64: "Intel" }[suffix]) || ARCH[suffix] || suffix;
+        const label = (os === "macos" && { arm64: "Apple 芯片", amd64: "Intel", x64: "Intel", x86_64: "Intel" }[suffix]) || ARCH[suffix] || suffix;
         a.textContent = multi && k.includes("-") ? `下载 ${label}` : `下载 ${OS_NAME[os]} 版`;
         return a;
       }));
