@@ -21,6 +21,7 @@
 | **默认规则分级** | 普通用户和管理员各有一套默认规则，在「系统设置」里修改；用户自己保存过规则后就以自己的为准 |
 | **链式代理** | 节点来源可设为「经前置中转连接」（生成 `dialer-proxy`），适合住宅 IP / 落地节点；「专用节点」不参与自动选择 |
 | **节点管理** | 重命名（按原名记忆，机场刷新后保留）、拖动排序、用正则排除机场里的信息类假节点、可选在订阅中隐藏离线节点 |
+| **服务器代理** | 「我的服务器」生成安装码，在 Linux 服务器上一条命令装好 `babel`：mihomo 用你的订阅和规则，只监听本机 127.0.0.1，网页上能看到每台服务器的状态 |
 | **防 UDP 泄露** | 生成订阅时给支持 UDP 的协议默认加 `udp: true`，避免 UDP 被静默直连导致 WebRTC 泄露 |
 
 ## 架构
@@ -40,8 +41,9 @@
 | `app/db.py` | SQLite 存储与简单迁移 |
 | `app/mailer.py` | SMTP 发信 |
 | `app/manage.py` | 命令行创建 / 重置管理员 |
+| `app/agent/babel.sh` | 服务器代理的安装脚本兼 `babel` 命令，`/install.sh` 返回它 |
 | `app/static/` | 原生 JS 前端，无构建步骤。`/` 是展示首页（动效用 `vendor/` 里固定版本的 GSAP，不依赖外部 CDN），控制台在 `/app` |
-| `deploy/` | systemd 单元、nginx 配置、Cloudflare 脚本、发布脚本 |
+| `deploy/` | systemd 单元、nginx 配置、Cloudflare 脚本、发布脚本、服务器代理的下载文件准备脚本 |
 | `examples/` | 覆写示例 |
 | `tests/` | pytest |
 
@@ -191,6 +193,41 @@ Babel Host 客户端（Android / Windows / macOS，基于 FlClash，代码在单
 
 `files` 的键以 `android` / `windows` / `macos` 开头决定放在哪个系统下面，文件名只能包含字母、数字和 `. _ -`。客户端里看到的下载地址形如 `https://sub.example.com/download/babel-host-1.0.0-android-arm64-v8a.apk`。
 
+## 服务器代理（babel 命令）
+
+让 Linux 服务器也用上账号里的节点和分流规则。用户在「我的服务器」点「添加服务器」，拿到一条带一次性安装码（15 分钟内有效）的命令，在服务器上用 root 运行：
+
+```bash
+curl -fsSL https://sub.example.com/install.sh | sudo bash -s -- --code XXXX-XXXX
+```
+
+脚本（`app/agent/babel.sh`）会装好依赖、下载并校验 mihomo、建一个无登录权限的 `babel` 用户、写 systemd 单元 `babel-core`（mihomo）和 `babel-agent.timer`（每 5 分钟上报状态，每小时同步订阅），最后把自己装成 `/usr/local/bin/babel`。
+
+- 支持用 systemd 的 Debian、Ubuntu、RHEL 系（Rocky、Alma、CentOS Stream）、Fedora、Arch、openSUSE；CPU 支持 x86_64、arm64、armv7。CI 会在这些发行版的容器里实际安装一遍（`tests/agent/e2e.sh`）。
+- 代理只监听 `127.0.0.1:7890`（HTTP 和 SOCKS5 共用），控制口 `127.0.0.1:9090`；用户规则里的 `allow-lan`、`listeners`、`tun`、`external-controller` 等在服务器版配置里会被去掉。
+- `sudo babel on` 写 `/etc/profile.d/babel-proxy.sh`，之后登录的 shell 都走代理；`sudo babel use` 切换节点；`sudo babel panel` 给出用 SSH 隧道打开本机 zashboard 面板的方法；`babel help` 看全部命令。
+- 网页上移除服务器（或停用账号）后，服务器下次上报拿到 401，会自动停止代理。
+
+服务器在国内时通常连不上 GitHub，所以 mihomo、geo 数据和面板都从本站下载。新部署或升级 mihomo 版本时，在 SubHub 服务器上运行一次（要能访问 GitHub，文件和 sha256 写进 `agent-manifest.json`）：
+
+```bash
+sudo python3 deploy/agent-assets.py /opt/subhub/downloads
+```
+
+版本号写在脚本开头。没有这些文件时，安装会提示「站点还没有准备 mihomo」。
+
+接口（`Authorization: Bearer <服务器令牌>`，令牌只存 sha256）：
+
+| 接口 | 作用 |
+|---|---|
+| `GET /install.sh` | 安装脚本，脚本里的站点地址换成本站 |
+| `GET /api/agent/assets?arch=amd64` | 不需要登录，返回 mihomo 的下载地址和 sha256 |
+| `POST /api/agent/enroll` | `{code, hostname, os, arch, …}` → `{token, id, name}`，安装码只能用一次，和登录共用失败限流 |
+| `GET /api/agent/config?port=7890` | 服务器版配置；响应头 `X-Babel-Group` 是要显示 / 切换的代理组 |
+| `POST /api/agent/beat` | 心跳：系统、版本、内核是否在跑、当前节点和延迟 |
+| `POST /api/agent/leave` | `babel uninstall` 时注销 |
+| `GET /api/me/servers`、`POST /api/me/servers/code`、`DELETE /api/me/servers/<id>` | 网页用；管理员加 `?all=1` 看所有人的服务器 |
+
 ## 覆写语法
 
 覆写是一段 YAML，会合并到生成的配置里：
@@ -262,7 +299,8 @@ SUBHUB_DB=/tmp/subhub-dev.db SUBHUB_NO_LOOP=1 SUBHUB_MIHOMO_API=http://127.0.0.1
 | `SUBHUB_MIHOMO_API_BACKUP` | 不设置。备用测速点的 mihomo 控制 API；主测速点连不上、或本轮所有节点都失败时改用它测，网站同步节点时也会给它下发配置 |
 | `SUBHUB_MIHOMO_BACKUP_LABEL` | `备用测速点`，备用测速点名称 |
 | `SUBHUB_NO_LOOP` | 设置后不启动后台检测循环（调试、演示用） |
-| `SUBHUB_DOWNLOAD_DIR` | `/opt/subhub/downloads`，客户端安装包和 `manifest.json` |
+| `SUBHUB_DOWNLOAD_DIR` | `/opt/subhub/downloads`，客户端安装包和 `manifest.json`，服务器代理的文件和 `agent-manifest.json` |
+| `SUBHUB_BASE_URL` | 不设置。站点对外地址，只给纯 HTTP 的调试 / CI 实例用；线上由 nginx 固定 Host，地址是 `https://<Host>` |
 
 ## 安全
 
@@ -270,4 +308,5 @@ SUBHUB_DB=/tmp/subhub-dev.db SUBHUB_NO_LOOP=1 SUBHUB_MIHOMO_API=http://127.0.0.1
 - 密码用 scrypt 加盐哈希；登录失败次数过多会限流 10 分钟；会话 Cookie 为 `Secure` + `SameSite=Strict`。
 - 数据库（含节点凭据和 SMTP 授权码）以 `600` 权限放在 `/opt/subhub/data`，服务以无登录权限的 `subhub` 用户运行。
 - 不要在仓库、页面、订阅内容或邮件里写出源站 IP。
+- 服务器代理的令牌只存 sha256；生成的配置去掉了用户规则里所有监听端口、`allow-lan`、`tun` 和控制口设置，只留 `127.0.0.1` 上的一个混合端口；控制口密钥在服务器本机生成，不上传。
 - 测速延迟是服务器到节点的结果，不代表你本地到节点的延迟。
