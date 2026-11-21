@@ -165,7 +165,7 @@ ensure_deps() {
     apt) DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null ;;
     dnf) dnf install -y -q "${need[@]}" ;;
     yum) yum install -y -q "${need[@]}" ;;
-    pacman) pacman -Sy --noconfirm --needed "${need[@]}" >/dev/null ;;
+    pacman) pacman -S --noconfirm --needed "${need[@]}" >/dev/null ;;   # 不加 -y：Arch 上只同步数据库会造成部分升级
     zypper) zypper -n -q install "${need[@]}" ;;
     *) die "找不到包管理器，请先手动安装：${need[*]}" ;;
   esac

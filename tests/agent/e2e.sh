@@ -64,11 +64,12 @@ EOF
 )
 
 step "boot $IMAGE with systemd"
-docker build -q -t "$NAME" - > /dev/null <<EOF
+# pacman 7 downloads in a seccomp sandbox that docker build cannot set up, hence --disable-sandbox
+docker build --progress=plain -t "$NAME" - > "$WORK/build.log" 2>&1 <<EOF || { tail -n 60 "$WORK/build.log"; fail "building the $IMAGE image failed"; }
 FROM $IMAGE
 RUN if command -v apt-get >/dev/null; then apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd iproute2 >/dev/null; \
     elif command -v dnf >/dev/null; then dnf install -y -q systemd iproute procps-ng; \
-    elif command -v pacman >/dev/null; then pacman -Sy --noconfirm --needed systemd iproute2 >/dev/null; \
+    elif command -v pacman >/dev/null; then pacman --disable-sandbox -Syu --noconfirm --needed systemd iproute2 >/dev/null; \
     elif command -v zypper >/dev/null; then zypper -n -q install systemd iproute2; fi
 CMD ["/usr/lib/systemd/systemd"]
 EOF
