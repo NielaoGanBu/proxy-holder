@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Babel Host · 订阅中心</title>
 <link rel="icon" href="/static/favicon.svg?v=1" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=15">
+<link rel="stylesheet" href="/static/style.css?v=16">
 </head>
 <body>
 <div id="login" class="login hidden">
@@ -23,7 +23,7 @@
 
 <div id="register" class="login hidden">
   <form id="reg-form" class="login-card reg-card" novalidate>
-    <div class="brand big"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="32" height="32"><span>Babel Host</span></div>
+    <div class="brand big"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="30" height="30"><span>Babel Host</span></div>
     <div>
       <h1 class="reg-title">用邀请码注册</h1>
       <p class="muted reg-sub">先验证邀请码，再验证邮箱，最后设置用户名和密码。</p>
@@ -32,7 +32,7 @@
       <legend><span class="reg-num">1</span>邀请码</legend>
       <div class="reg-inline">
         <input name="invite" class="mono" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" aria-label="邀请码" aria-describedby="reg-invite-msg">
-        <button type="button" class="btn" id="reg-invite-btn">验证</button>
+        <button type="button" class="btn primary" id="reg-invite-btn">验证</button>
       </div>
       <p class="hint" id="reg-invite-msg">邀请码由管理员生成，向邀请你的人索取。</p>
     </fieldset>
@@ -48,12 +48,14 @@
     <fieldset class="reg-step" id="reg-step3" disabled>
       <legend><span class="reg-num">3</span>设置账号</legend>
       <label>用户名（2-32 位，用来登录）<input name="username" autocomplete="username" maxlength="32"></label>
-      <label>密码（至少 8 位）<input name="password" type="password" autocomplete="new-password"></label>
-      <label>再输入一次密码<input name="password2" type="password" autocomplete="new-password"></label>
+      <div class="grid2 reg-pw-grid">
+        <label>密码（至少 8 位）<input name="password" type="password" autocomplete="new-password"></label>
+        <label>再输入一次密码<input name="password2" type="password" autocomplete="new-password"></label>
+      </div>
     </fieldset>
-    <button class="btn primary lg-btn" type="submit" id="reg-submit" disabled>注册并登录</button>
+    <button class="btn lg-btn" type="submit" id="reg-submit" disabled>注册并登录</button>
     <p id="reg-err" class="err" role="alert"></p>
-    <p class="muted login-foot"><a href="#">← 已有账号，去登录</a><a href="/">返回首页</a></p>
+    <p class="muted login-foot"><a href="/">← 返回首页</a><a href="#">已有账号，去登录</a></p>
   </form>
 </div>
 
@@ -78,6 +80,6 @@
   <main id="view" class="view"></main>
 </div>
 <div id="toast" class="toast" role="status"></div>
-<script src="/static/app.js?v=18"></script>
+<script src="/static/app.js?v=19"></script>
 </body>
 </html>

@@ -8,7 +8,7 @@
 <title>Babel Host · 订阅中心</title>
 <link rel="icon" href="/static/favicon.svg?v=1" type="image/svg+xml">
 <link rel="preload" href="/static/fonts/noto-serif-sc-black.woff2?v=1" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/home.css?v=10">
+<link rel="stylesheet" href="/static/home.css?v=11">
 </head>
 <body>
 
@@ -34,7 +34,7 @@
       <p class="eyebrow">SUBSCRIPTION HUB &amp; CLOUD ROUTING</p>
       <h1 class="hero-title"><span class="line">多份订阅，</span><span class="line">合成<em>一条链接</em></span></h1>
       <div class="hero-more">
-        <p class="hero-sub">机场订阅、自建节点放进同一个地方；分流规则写在云端，FlClash、Clash Verge、Mihomo Party 导入一次，以后自动同步。</p>
+        <p class="hero-sub">机场订阅、自建节点放进同一个地方；分流规则写在云端，FlClash、Clash Verge Rev、Mihomo Party 导入一次，以后自动同步。</p>
         <div class="hero-actions">
           <a class="btn primary lg" href="/app" data-login>登录控制台</a>
           <a class="btn lg" href="#merge">看看怎么用</a>
@@ -44,14 +44,14 @@
 
     <div class="stage" aria-label="多个订阅来源合成一条订阅链接">
       <svg class="stage-wires" viewBox="0 0 1180 280" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M235 42 C300 42 300 118 355 128"/>
-        <path d="M250 106 C305 106 310 134 355 136"/>
-        <path d="M235 174 C300 174 310 146 355 144"/>
-        <path d="M250 238 C305 238 300 162 355 152"/>
-        <path d="M945 42 C880 42 880 118 825 128"/>
-        <path d="M930 106 C875 106 870 134 825 136"/>
-        <path d="M945 174 C880 174 870 146 825 144"/>
-        <path d="M930 238 C875 238 880 162 825 152"/>
+        <path d="M180 38 C275 38 295 112 348 124"/>
+        <path d="M255 104 C300 104 312 132 348 135"/>
+        <path d="M180 176 C275 176 300 148 348 145"/>
+        <path d="M255 242 C300 242 308 166 348 156"/>
+        <path d="M1000 38 C905 38 885 112 832 124"/>
+        <path d="M925 104 C880 104 868 132 832 135"/>
+        <path d="M1000 176 C905 176 880 148 832 145"/>
+        <path d="M925 242 C880 242 872 166 832 156"/>
       </svg>
       <div class="chips chips-a">
         <div class="slot"><div class="chip"><b>机场 A</b><span>Clash YAML · 42 节点</span></div></div>
@@ -98,7 +98,7 @@
           <li><span class="dot ok"></span><span class="sp-name">机场 A</span><span class="tag">订阅</span><span class="num">42</span></li>
           <li><span class="dot ok"></span><span class="sp-name">机场 B</span><span class="tag">订阅</span><span class="num">18</span></li>
           <li><span class="dot ok"></span><span class="sp-name">自建节点</span><span class="tag">分享链接</span><span class="num">3</span></li>
-          <li><span class="dot warn"></span><span class="sp-name">住宅 IP</span><span class="tag">经前置中转</span><span class="num">1</span></li>
+          <li><span class="dot chain"></span><span class="sp-name">住宅 IP</span><span class="tag">经前置中转</span><span class="num">1</span></li>
         </ul>
       </div>
     </div>
@@ -168,7 +168,7 @@
         <path d="M500 0 C500 40 833 40 833 80"/>
       </svg>
       <div class="devices">
-        <div class="device panel" data-rise><b>MacBook · Clash Verge</b><span class="d-state ok-t">已更新 · 刚刚</span><small><span data-rc>13</span> 条规则 · 64 个节点</small></div>
+        <div class="device panel" data-rise><b>MacBook · Clash Verge Rev</b><span class="d-state ok-t">已更新 · 刚刚</span><small><span data-rc>13</span> 条规则 · 64 个节点</small></div>
         <div class="device panel" data-rise><b>Android · FlClash</b><span class="d-state ok-t">已更新 · 3 分钟前</span><small><span data-rc>13</span> 条规则 · 64 个节点</small></div>
         <div class="device panel" data-rise><b>Windows · Mihomo Party</b><span class="d-state">每 12 小时自动更新</span><small><span data-rc>13</span> 条规则 · 64 个节点</small></div>
       </div>
@@ -176,7 +176,7 @@
   </div>
 </section>
 
-<!-- ============ 节点监控：细线遥测表 + 离线提醒信函 ============ -->
+<!-- ============ 节点监控：对齐栅格 KPI + 告警卡 + 细线遥测表 ============ -->
 <section class="sec-band" id="monitor" aria-labelledby="monitor-h">
   <div class="wrap monitor">
     <div class="mon-head">
@@ -188,27 +188,30 @@
     </div>
 
     <div class="mon-board">
-      <div class="stats" data-rise>
-        <div class="stat"><span class="k">节点总数</span><b class="v" data-count="64">64</b></div>
-        <div class="stat"><span class="k">在线</span><b class="v ok-t" data-count="61">61</b></div>
-        <div class="stat"><span class="k">离线</span><b class="v bad-t" data-count="2">2</b></div>
-        <div class="stat"><span class="k">平均延迟</span><b class="v"><span data-count="132">132</span><small> ms</small></b></div>
+      <div class="mon-top">
+        <div class="stats" data-rise>
+          <div class="stat"><span class="k">节点总数</span><b class="v" data-count="64">64</b></div>
+          <div class="stat"><span class="k">在线</span><b class="v ok-t" data-count="61">61</b></div>
+          <div class="stat"><span class="k">离线 / 不稳定</span><b class="v bad-t" data-count="3">3</b></div>
+          <div class="stat"><span class="k">平均延迟</span><b class="v"><span data-count="132">132</span><small> ms</small></b></div>
+        </div>
+        <div class="mail panel" id="mail">
+          <div class="mail-from"><img class="logo sm" src="/static/favicon.svg?v=1" alt="" width="20" height="20"><b>Babel Host 告警</b><span class="muted">14:21</span></div>
+          <b class="mail-subj">节点离线：美西 02 · 机场 A</b>
+          <p>连续 3 次检测失败，最后一次成功是 14:05。恢复后会再发一封邮件。</p>
+        </div>
       </div>
+
       <div class="panel nodes" data-rise>
         <table>
-          <thead><tr><th>节点</th><th>状态</th><th>延迟</th><th class="hide-sm">最近 30 次</th></tr></thead>
+          <thead><tr><th>节点</th><th>状态</th><th>延迟</th><th class="hide-sm" title="从左到右为最近 30 次测速，最右蓝色为最新一次">最近 30 次（右为最新）</th></tr></thead>
           <tbody>
             <tr><td>香港 01 · 机场 A</td><td><span class="s ok-t"><i></i>在线</span></td><td class="lat ok-t">68 ms</td><td class="hide-sm" data-spark="72,70,66,69,75,68,71,64,70,69,66,73,70,68,67,71,69,65,70,72,68,66,70,69,71,67,68,70,66,68"></td></tr>
             <tr><td>东京 Reality · 自建</td><td><span class="s ok-t"><i></i>在线</span></td><td class="lat ok-t">112 ms</td><td class="hide-sm" data-spark="120,118,110,115,122,108,111,0,119,114,112,109,116,113,110,117,111,115,108,112,114,110,113,116,109,111,115,112,110,112"></td></tr>
             <tr><td>新加坡 03 · 机场 B</td><td><span class="s warn-t"><i></i>不稳定</span></td><td class="lat warn-t">486 ms</td><td class="hide-sm" data-spark="210,230,0,260,0,410,380,0,520,460,0,480,510,0,470,450,0,490,520,0,530,470,0,480,510,490,0,470,500,486"></td></tr>
-            <tr><td>美西 02 · 机场 A</td><td><span class="s bad-t"><i></i>离线</span></td><td class="lat muted">—</td><td class="hide-sm" data-spark="180,176,190,185,0,0,182,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"></td></tr>
+            <tr><td>美西 02 · 机场 A</td><td><span class="s bad-t"><i></i>离线</span></td><td class="lat muted">—</td><td class="hide-sm" data-spark="182,176,188,185,179,184,180,175,186,182,178,184,181,179,185,183,177,180,182,176,184,181,179,186,182,178,180,0,0,0"></td></tr>
           </tbody>
         </table>
-      </div>
-      <div class="mail panel" id="mail">
-        <div class="mail-from"><img class="logo sm" src="/static/favicon.svg?v=1" alt="" width="20" height="20"><b>Babel Host</b><span class="muted">14:21</span></div>
-        <b class="mail-subj">节点离线：美西 02 · 机场 A</b>
-        <p>连续 3 次检测失败，最后一次成功是 14:05。恢复后会再发一封邮件。</p>
       </div>
     </div>
   </div>
@@ -251,21 +254,23 @@
 
 <!-- ============ 收尾：深曜石建筑行动带 ============ -->
 <section class="cta" aria-labelledby="cta-h">
-  <div class="cta-band">
-    <div class="cta-main">
-      <p class="cta-kicker">READY TO CONNECT</p>
-      <h2 id="cta-h" class="cta-title" data-rise>导入一次，<br>以后只改规则</h2>
-      <p class="cta-sub">Babel Host 目前是邀请制，凭管理员给的邀请码注册账号。</p>
-      <div class="cta-actions">
-        <a class="btn on-accent lg" href="/app" data-login>登录控制台</a>
-        <a class="btn on-accent-ghost lg" href="#register" data-register>申请账号</a>
+  <div class="wrap">
+    <div class="cta-band">
+      <div class="cta-main">
+        <p class="cta-kicker">READY TO CONNECT</p>
+        <h2 id="cta-h" class="cta-title" data-rise>导入一次，<br>以后只改规则</h2>
+        <p class="cta-sub">Babel Host 目前是邀请制，凭管理员给的邀请码注册账号。</p>
+        <div class="cta-actions">
+          <a class="btn on-accent lg" href="/app" data-login>登录控制台</a>
+          <a class="btn on-accent-ghost lg" href="#register" data-register>申请账号</a>
+        </div>
       </div>
+      <ol class="cta-steps">
+        <li><b>注册并登录</b><span>用邀请码注册账号，节点状态、订阅和规则都在控制台里。</span></li>
+        <li><b>复制订阅链接</b><span>在「我的订阅」里复制属于你的那一条链接。</span></li>
+        <li><b>粘贴进客户端</b><span>FlClash、Clash Verge Rev、Mihomo Party 等 mihomo 内核客户端都能用。</span></li>
+      </ol>
     </div>
-    <ol class="cta-steps">
-      <li><b>注册并登录</b><span>用邀请码注册账号，节点状态、订阅和规则都在控制台里。</span></li>
-      <li><b>复制订阅链接</b><span>在「我的订阅」里复制属于你的那一条链接。</span></li>
-      <li><b>粘贴进客户端</b><span>FlClash、Clash Verge Rev、Mihomo Party 等 mihomo 内核客户端都能用。</span></li>
-    </ol>
   </div>
 </section>
 </main>
@@ -298,6 +303,6 @@
 
 <script src="/static/vendor/gsap.min.js?v=3.12.5"></script>
 <script src="/static/vendor/ScrollTrigger.min.js?v=3.12.5"></script>
-<script src="/static/home.js?v=7"></script>
+<script src="/static/home.js?v=8"></script>
 </body>
 </html>

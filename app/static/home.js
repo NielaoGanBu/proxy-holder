@@ -73,26 +73,38 @@
     history.replaceState(null, "", "#" + id);
   }));
 
-  // ---------- 顶栏 ----------
+  // ---------- 顶栏与精确锚点高亮（基于实时几何位置，不受 GSAP pin 占位影响） ----------
   const nav = $("#nav");
-  const onScroll = () => nav.classList.toggle("scrolled", scrollY > 8);
-  addEventListener("scroll", onScroll, { passive: true }); onScroll();
+  const navLinks = $$(".nav-links a").map((a) => ({ a, sec: $(a.getAttribute("href")) })).filter((x) => x.sec);
+  function updateNav() {
+    nav.classList.toggle("scrolled", scrollY > 8);
+    const probe = innerHeight * 0.36;
+    let current = null;
+    for (const item of navLinks) {
+      const r = item.sec.getBoundingClientRect();
+      if (r.top <= probe && r.bottom > 90) current = item.a;
+    }
+    navLinks.forEach(({ a }) => a.classList.toggle("active", a === current));
+  }
+  addEventListener("scroll", updateNav, { passive: true });
+  addEventListener("resize", updateNav, { passive: true });
+  updateNav();
 
-  // ---------- 延迟走势胶囊小图（85:10:5：常规柱退回中性灰，最新与异常点亮信号色）----------
+  // ---------- 延迟走势胶囊小图（85:10:5：常规基线中性灰，最新有效值点亮钴蓝，异常琥珀/绯红）----------
   const NS = "http://www.w3.org/2000/svg";
   $$("[data-spark]").forEach((td) => {
-    const v = td.dataset.spark.split(",").map(Number), w = 132, ht = 22, bw = w / 30, max = Math.max(220, ...v);
+    const v = td.dataset.spark.split(",").map(Number), w = 156, ht = 24, bw = w / 30, max = Math.max(220, ...v);
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("width", w); svg.setAttribute("height", ht); svg.setAttribute("viewBox", `0 0 ${w} ${ht}`);
     svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "最近 30 次延迟");
     v.forEach((x, i) => {
-      const r = document.createElementNS(NS, "rect"), bh = x ? Math.max(6, (x / max) * (ht - 2)) : ht - 2;
+      const r = document.createElementNS(NS, "rect"), bh = x ? Math.max(7, (x / max) * (ht - 2)) : ht - 2;
       const last = i === v.length - 1;
-      r.setAttribute("x", w - (v.length - i) * bw + 0.7); r.setAttribute("width", Math.max(1.5, bw - 1.4));
-      r.setAttribute("y", ht - bh); r.setAttribute("height", bh); r.setAttribute("rx", 1.5);
+      r.setAttribute("x", w - (v.length - i) * bw + 0.8); r.setAttribute("width", Math.max(1.8, bw - 1.6));
+      r.setAttribute("y", ht - bh); r.setAttribute("height", bh); r.setAttribute("rx", 1.8);
       const fill = !x ? "var(--bad)" : x >= 800 ? "var(--bad)" : x >= 300 ? "var(--warn)" : last ? "var(--accent)" : "var(--spark-base)";
       r.setAttribute("fill", fill);
-      r.setAttribute("opacity", !x ? "0.42" : last || x >= 300 ? "0.92" : "0.95");
+      r.setAttribute("opacity", !x ? "0.48" : last || x >= 300 ? "0.95" : "0.95");
       svg.append(r);
     });
     td.append(svg);
@@ -100,6 +112,7 @@
 
   // ---------- 规则试一试 ----------
   const src = $("#rule-src"), dom = $("#rule-domain"), out = $("#rule-out");
+  const ruleChips = $$("#rule-chips button");
   const DEFAULT_RULES = 9;
   const SETS = [
     { name: "RULE-SET,private", target: "DIRECT", list: ["localhost", "local", "lan"] },
@@ -138,6 +151,7 @@
       : bad.length ? `第 ${bad.join("、")} 行写法不对，保存前要改一下`
       : `检查通过 · ${ruleCount} 条规则 · 没有警告`;
     const host = dom.value.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[/:?#].*$/, "");
+    ruleChips.forEach((b) => b.classList.toggle("active", b.textContent.trim().toLowerCase() === host));
     const res = host ? match(host, rules) : { rule: "—", target: "输入一个域名" };
     const [ruleEl, tgtEl] = out.children;
     ruleEl.textContent = res.rule;
@@ -150,7 +164,7 @@
   }
   src.addEventListener("input", () => { userEdited = true; typing = false; run(); });
   dom.addEventListener("input", run);
-  $$("#rule-chips button").forEach((b) => b.addEventListener("click", () => { dom.value = b.textContent; run(); }));
+  ruleChips.forEach((b) => b.addEventListener("click", () => { dom.value = b.textContent; run(); }));
   run();
 
   // 保存：规则沿着线送到每台设备
@@ -193,11 +207,6 @@
   gsap.registerPlugin(ScrollTrigger);
   ScrollTrigger.config({ ignoreMobileResize: true });
 
-  $$(".nav-links a").forEach((a) => {
-    const sec = $(a.getAttribute("href"));
-    if (sec) ScrollTrigger.create({ trigger: sec, start: "top 50%", end: "bottom 50%", onToggle: (s) => a.classList.toggle("active", s.isActive) });
-  });
-
   const mm = gsap.matchMedia();
   mm.add({ motion: "(prefers-reduced-motion: no-preference)", small: "(max-width: 680px)" }, (ctx) => {
     if (!ctx.conditions.motion) return;
@@ -215,21 +224,23 @@
     const slots = () => $$(".stage .slot").filter((c) => c.offsetParent);
     const card = $("#link-card"), cardSlot = $(".card-slot");
     const intro = gsap.timeline({ defaults: { ease: "power3.out" } });
-    intro.from(".eyebrow", { y: 12, opacity: 0, duration: 0.5 }, 0)
-      .from($$(".ch", title), { yPercent: 115, duration: 0.78, stagger: 0.032 }, 0.05)
-      .from(title, { letterSpacing: "0.01em", duration: 1.0 }, 0.05)
-      .from([".hero-sub", ".hero-actions"], { y: 16, opacity: 0, duration: 0.58, stagger: 0.08 }, 0.35)
-      .from(card, { y: 36, opacity: 0, duration: 0.75, ease: "back.out(1.25)" }, 0.48)
-      .from(".stage-wires path", { opacity: 0, duration: 0.6, stagger: 0.04 }, 0.62)
-      .from(".stage .chip", { y: -24, opacity: 0, scale: 0.88, duration: 0.65, stagger: 0.055, ease: "back.out(1.5)" }, 0.58);
+    intro.from(".eyebrow", { y: 10, opacity: 0, duration: 0.42 }, 0)
+      .from($$(".ch", title), { yPercent: 115, duration: 0.68, stagger: 0.028 }, 0.04)
+      .from(title, { letterSpacing: "0.01em", duration: 0.85 }, 0.04)
+      .from([".hero-sub", ".hero-actions"], { y: 14, opacity: 0, duration: 0.48, stagger: 0.06 }, 0.25)
+      .from(card, { y: 28, opacity: 0, duration: 0.62, ease: "back.out(1.2)" }, 0.34)
+      .from(".stage-wires path", { opacity: 0, duration: 0.48, stagger: 0.03 }, 0.44)
+      .from(".stage .chip", { y: small ? 12 : -18, opacity: 0, scale: 0.92, duration: 0.48, stagger: 0.035, ease: "power3.out" }, 0.42);
 
+    // 静止首屏直接展示「64 个节点」，仅在滚动合并过程中展示实时累加进度
     const countEl = $("[data-hero-count]");
-    const total = Number(countEl.dataset.heroCount), counter = { n: 0 };
-    const paint = () => {
-      const n = Math.round(counter.n);
-      countEl.innerHTML = n >= total ? `<b>${total}</b> 个节点` : `已合并 <b>${n}</b> / ${total} 个节点`;
+    const total = Number(countEl.dataset.heroCount);
+    const paint = (prog) => {
+      if (prog <= 0.02 || prog >= 0.94) { countEl.innerHTML = `<b>${total}</b> 个节点`; return; }
+      const n = Math.max(1, Math.min(total, Math.round(prog * total)));
+      countEl.innerHTML = `已合并 <b>${n}</b> / ${total} 个节点`;
     };
-    paint();
+    paint(0);
     const toCard = (slot, axis) => {
       const a = slot.getBoundingClientRect(), b = cardSlot.getBoundingClientRect();
       const ax = a.left + a.width / 2 - gsap.getProperty(slot, "x"), ay = a.top + a.height / 2 - gsap.getProperty(slot, "y");
@@ -237,48 +248,51 @@
       return axis === "x" ? bx - ax : by - ay;
     };
     const tl = gsap.timeline({
-      scrollTrigger: { trigger: ".hero", pin: ".hero-pin", start: "top top", end: small ? "+=85%" : "+=125%", scrub: 0.5, anticipatePin: 1, invalidateOnRefresh: true },
+      scrollTrigger: {
+        trigger: ".hero", pin: ".hero-pin", start: "top top", end: small ? "+=85%" : "+=120%",
+        scrub: 0.5, anticipatePin: 1, invalidateOnRefresh: true,
+        onUpdate: (self) => paint(self.progress),
+      },
     });
     tl.to(".hero-title", { scale: 0.82, y: small ? -10 : -28, transformOrigin: "50% 0%", ease: "none", duration: 1 }, 0)
       .to([".eyebrow", ".hero-more"], { opacity: 0, y: -20, ease: "none", duration: 0.45 }, 0)
       .to(".stage-wires", { opacity: 0, ease: "none", duration: 0.35 }, 0.05)
       .to(slots(), { x: (i, c) => toCard(c, "x"), y: (i, c) => toCard(c, "y"), scale: 0.3, opacity: 0, ease: "power3.in", duration: 0.55, stagger: 0.06 }, 0.05)
-      .to(counter, { n: total, ease: "none", duration: 0.9, onUpdate: paint }, 0.1)
-      .to(cardSlot, { scale: small ? 1.03 : 1.1, ease: "power2.inOut", duration: 1 }, 0);
+      .to(cardSlot, { scale: small ? 1.03 : 1.08, ease: "power2.inOut", duration: 1 }, 0);
 
     ScrollTrigger.batch(".feature-list li", {
       start: "top 88%", once: true,
-      onEnter: (els) => gsap.from(els, { y: 20, opacity: 0, duration: 0.55, stagger: 0.06, ease: "power3.out" }),
+      onEnter: (els) => gsap.from(els, { y: 18, opacity: 0, duration: 0.5, stagger: 0.05, ease: "power3.out" }),
     });
-    gsap.from(".sources-panel li", { scrollTrigger: { trigger: ".sources-panel", start: "top 85%", once: true }, x: -14, opacity: 0, duration: 0.45, stagger: 0.06, ease: "power2.out" });
+    gsap.from(".sources-panel li", { scrollTrigger: { trigger: ".sources-panel", start: "top 85%", once: true }, x: -12, opacity: 0, duration: 0.42, stagger: 0.05, ease: "power2.out" });
     $$(".sec-title, .sec-lead, .cta-title").forEach((el) => {
       if (el.closest(".cta-band") || el.closest(".merge-side")) return;
-      gsap.from(el, { scrollTrigger: { trigger: el, start: "top 88%", once: true }, y: 24, opacity: 0, duration: 0.65, ease: "power3.out" });
+      gsap.from(el, { scrollTrigger: { trigger: el, start: "top 88%", once: true }, y: 22, opacity: 0, duration: 0.6, ease: "power3.out" });
     });
-    gsap.from(".merge-side > *", { scrollTrigger: { trigger: ".merge", start: "top 82%", once: true }, y: 24, opacity: 0, duration: 0.65, stagger: 0.07, ease: "power3.out" });
-    gsap.from(".dl-card", { scrollTrigger: { trigger: ".dl-grid", start: "top 85%", once: true }, y: 28, opacity: 0, duration: 0.55, stagger: 0.08, ease: "power3.out" });
-    gsap.from(".editor", { scrollTrigger: { trigger: ".editor", start: "top 85%", once: true }, y: 42, opacity: 0, duration: 0.72, ease: "power3.out" });
+    gsap.from(".merge-side > *", { scrollTrigger: { trigger: ".merge", start: "top 82%", once: true }, y: 22, opacity: 0, duration: 0.6, stagger: 0.07, ease: "power3.out" });
+    gsap.from(".dl-card", { scrollTrigger: { trigger: ".dl-grid", start: "top 85%", once: true }, y: 24, opacity: 0, duration: 0.52, stagger: 0.07, ease: "power3.out" });
+    gsap.from(".editor", { scrollTrigger: { trigger: ".editor", start: "top 85%", once: true }, y: 34, opacity: 0, duration: 0.65, ease: "power3.out" });
 
     const lines = $$(".sync-lines path");
     lines.forEach((p) => { const len = p.getTotalLength(); p.style.strokeDasharray = len; p.style.strokeDashoffset = len; });
     gsap.timeline({ scrollTrigger: { trigger: ".sync", start: "top 85%", once: true } })
-      .to(lines, { strokeDashoffset: 0, duration: 0.6, stagger: 0.08, ease: "power2.out", onComplete: () => lines.forEach((p) => { p.style.strokeDasharray = ""; p.style.strokeDashoffset = ""; }) })
-      .from(".device", { y: -20, opacity: 0, duration: 0.5, stagger: 0.08, ease: "power3.out" }, "-=0.25");
+      .to(lines, { strokeDashoffset: 0, duration: 0.55, stagger: 0.08, ease: "power2.out", onComplete: () => lines.forEach((p) => { p.style.strokeDasharray = ""; p.style.strokeDashoffset = ""; }) })
+      .from(".device", { y: -16, opacity: 0, duration: 0.48, stagger: 0.07, ease: "power3.out" }, "-=0.22");
 
-    gsap.timeline({ scrollTrigger: { trigger: ".mon-board", start: "top 80%", once: true } })
-      .from(".stat", { y: 24, opacity: 0, duration: 0.5, stagger: 0.06, ease: "power3.out" })
+    gsap.timeline({ scrollTrigger: { trigger: ".mon-board", start: "top 82%", once: true } })
+      .from(".stat", { y: 20, opacity: 0, duration: 0.48, stagger: 0.05, ease: "power3.out" })
+      .from("#mail", { y: 20, opacity: 0, duration: 0.52, ease: "power3.out" }, 0.16)
       .add(() => $$(".stat [data-count]").forEach((el) => {
         const to = Number(el.dataset.count), o = { v: 0 };
-        gsap.to(o, { v: to, duration: 0.85, ease: "power2.out", onUpdate: () => { el.textContent = Math.round(o.v); } });
+        gsap.to(o, { v: to, duration: 0.8, ease: "power2.out", onUpdate: () => { el.textContent = Math.round(o.v); } });
       }), 0.1)
-      .from(".nodes", { y: 32, opacity: 0, duration: 0.58, ease: "power3.out" }, 0.15)
-      .from(".nodes rect", { scaleY: 0, duration: 0.45, stagger: 0.005, ease: "power2.out" }, 0.35)
-      .from("#mail", { x: 48, y: -8, rotation: 2.5, opacity: 0, duration: 0.65, ease: "power3.out" }, 0.78);
+      .from(".nodes", { y: 26, opacity: 0, duration: 0.55, ease: "power3.out" }, 0.18)
+      .from(".nodes rect", { scaleY: 0, duration: 0.42, stagger: 0.004, ease: "power2.out" }, 0.34);
 
     gsap.timeline({ scrollTrigger: { trigger: ".cta-band", start: "top 85%", once: true } })
-      .from(".cta-band", { y: 40, opacity: 0, duration: 0.7, ease: "power3.out" })
-      .from(".cta-main > *:not(.cta-title)", { y: 14, opacity: 0, duration: 0.42, stagger: 0.06, ease: "power2.out" }, 0.22)
-      .from(".cta-steps li", { x: 20, opacity: 0, duration: 0.48, stagger: 0.07, ease: "power3.out" }, 0.28);
+      .from(".cta-band", { y: 36, opacity: 0, duration: 0.65, ease: "power3.out" })
+      .from(".cta-main > *:not(.cta-title)", { y: 14, opacity: 0, duration: 0.4, stagger: 0.06, ease: "power2.out" }, 0.2)
+      .from(".cta-steps li", { x: 18, opacity: 0, duration: 0.45, stagger: 0.07, ease: "power3.out" }, 0.25);
 
     if (!userEdited) {
       const extra = "\n  - DOMAIN-SUFFIX,bilibili.com,节点选择";
@@ -297,9 +311,11 @@
 
     return () => { $$(".ch", title).forEach((c) => c.replaceWith(c.textContent)); };
   });
+
   addEventListener("load", () => {
     ScrollTrigger.refresh();
     const target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
     if (target) target.scrollIntoView();
+    requestAnimationFrame(updateNav);
   });
 })();
