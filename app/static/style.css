@@ -173,6 +173,7 @@ pre.preview { max-height: 420px; overflow: auto; background: var(--code-bg); bor
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { padding: 2px 9px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; font-size: 12px; color: var(--text); }
 .chip:hover { border-color: var(--accent); }
+.chip.on { background: var(--accent-weak); border-color: var(--accent); }
 .ev { display: grid; grid-template-columns: 150px 60px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .ev:last-child { border-bottom: 0; }
 .lv-error { color: var(--bad); } .lv-warn { color: var(--warn); } .lv-info { color: var(--muted); }

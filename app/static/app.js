@@ -602,6 +602,33 @@ async function viewRules(view) {
 async function sourcesView(view, own) {
   const base = own ? "/api/me/sources" : "/api/sources";
   const list = await api(base);
+  const nodeData = own ? { nodes: [] } : await api("/api/nodes");
+  const nodeByKey = new Map(nodeData.nodes.map((n) => [n.key, n]));
+  const chainedIds = new Set(list.filter((s) => s.chain).map((s) => s.id));
+  const keyLabel = (k) => nodeByKey.get(k)?.name || k.replace(/^\d+:/, "").replace(/#\d+$/, "");
+  // first hops for a chained source: picked in order, the client tries them top to bottom
+  function viaPicker(s) {
+    const picked = (s.via || []).slice();
+    const candidates = nodeData.nodes.filter((n) => n.source_id !== s.id && !chainedIds.has(n.source_id));
+    const sel = h("div", { class: "chips" }), pool = h("div", { class: "chips" });
+    const lat = (n) => n.latency ? ` · ${n.latency}ms` : n.status === "down" ? " · 离线" : "";
+    function draw() {
+      sel.replaceChildren(...(picked.length ? picked.map((k, i) => h("button", { type: "button", class: "chip on", title: "点击移除",
+        onclick: () => { picked.splice(i, 1); draw(); } }, `${i + 1}. ${keyLabel(k)}${nodeByKey.has(k) ? "" : "（已不存在）"} ×`))
+        : [h("span", { class: "hint", style: "margin:0" }, "未指定：跟随「✈️ 前置中转」里选中的节点")]));
+      const rest = candidates.filter((n) => !picked.includes(n.key));
+      pool.replaceChildren(...(rest.length ? rest.map((n) => h("button", { type: "button", class: "chip",
+        onclick: () => { if (picked.length < 10) { picked.push(n.key); draw(); } else toast("最多选 10 个"); } }, `+ ${n.name}${lat(n)}`))
+        : [h("span", { class: "hint", style: "margin:0" }, candidates.length ? "已全部选上" : "没有可选的节点（需要其它未勾选链式代理的来源）")]));
+    }
+    draw();
+    const el = h("div", { class: "via", style: "display:grid;gap:8px" },
+      h("div", null, "第一跳（可选）", h("p", { class: "hint" },
+        "单独指定这个来源先经哪些节点连接，不影响「✈️ 前置中转」本身。按顺序尝试，前面的不可用时自动换下一个，都不可用时退回「✈️ 前置中转」。客户端里显示为「🔗 … 前置」组，也能手动切换。")),
+      sel, h("div", { class: "hint", style: "margin:0" }, "点击添加（延迟是上海测速点的结果）："), pool);
+    el.read = () => picked.slice();
+    return el;
+  }
   function form(s = {}) {
     const kind = h("select", { name: "kind" }, h("option", { value: "sub" }, "订阅链接（机场 / S-UI 等）"), h("option", { value: "links" }, "节点分享链接（每行一个）"));
     kind.value = s.kind || "sub";
@@ -610,18 +637,22 @@ async function sourcesView(view, own) {
     const sync = () => { url.classList.toggle("hidden", kind.value !== "sub"); content.classList.toggle("hidden", kind.value === "sub"); };
     kind.addEventListener("change", sync); sync();
     const check = (name, checked, text) => h("label", { class: "check" }, h("input", { name, type: "checkbox", checked }), text);
+    const via = viaPicker(s);
     const el = h("div", { style: "display:grid;gap:12px" },
       h("label", null, "名称（也会作为订阅里的分组名）", h("input", { name: "name", value: s.name || "", placeholder: "例如：机场A" })),
       h("label", null, "类型", kind), url, content,
       h("label", null, "排除节点（正则，匹配名称的节点会被忽略）", h("input", { name: "exclude", value: s.exclude ?? "剩余|到期|过期|官网|流量|重置|Expire|Traffic", placeholder: "可留空" })),
       own ? null : check("chain", !!s.chain, "经「✈️ 前置中转」连接（链式代理：先连其它节点，再由它连到这里的节点，适合住宅 IP / 落地节点）"),
+      own ? null : via,
       check("exclusive", !!s.exclusive, "专用节点：不参与「自动选择」「故障转移」，只在规则指定或手动选择时使用"),
       own ? null : check("admin_only", s.id ? !!s.admin_only : false, "仅管理员可用：不会出现在普通用户的订阅里，也不能分配给他们（住宅 IP 必须勾选）"),
       own ? h("p", { class: "hint", style: "margin:0" }, "这里的节点只会出现在你自己的订阅里。服务器不会测速这些节点，延迟请在客户端里测。") : null);
+    const chain = $("[name=chain]", el);
+    if (chain) { const syncVia = () => via.classList.toggle("hidden", !chain.checked); chain.addEventListener("change", syncVia); syncVia(); }
     el.read = () => {
       const v = { name: $("[name=name]", el).value, kind: kind.value, url: $("[name=url]", el).value, content: $("[name=content]", el).value,
         exclude: $("[name=exclude]", el).value, exclusive: $("[name=exclusive]", el).checked };
-      if (!own) Object.assign(v, { chain: $("[name=chain]", el).checked, admin_only: $("[name=admin_only]", el).checked });
+      if (!own) Object.assign(v, { chain: chain.checked, admin_only: $("[name=admin_only]", el).checked, via: via.read() });
       return v;
     };
     return el;
@@ -648,7 +679,8 @@ async function sourcesView(view, own) {
       await api(`${base}/${s.id}`, { method: "DELETE" }); toast("已删除"); route();
     }));
     const tags = [s.admin_only ? h("span", { class: "tag tag-lock" }, "仅管理员") : null,
-      s.chain ? h("span", { class: "tag" }, "经前置中转") : null, s.exclusive ? h("span", { class: "tag" }, "专用") : null].filter(Boolean);
+      s.chain ? h("span", { class: "tag", title: (s.via || []).map(keyLabel).join(" → ") || null },
+        s.via && s.via.length ? `第一跳 ${keyLabel(s.via[0])}${s.via.length > 1 ? ` 等 ${s.via.length} 个` : ""}` : "经前置中转") : null, s.exclusive ? h("span", { class: "tag" }, "专用") : null].filter(Boolean);
     return h("tr", null,
       h("td", null, h("div", { class: "name" }, s.name), h("div", { class: "muted", style: "font-size:12px;word-break:break-all" },
         s.kind === "sub" ? s.url.replace(/([?&](token|key|uuid|password)=)[^&]+/gi, "$1***") : "手动添加的节点链接"),

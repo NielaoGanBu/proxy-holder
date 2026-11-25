@@ -506,7 +506,7 @@ async def nodes(u=Depends(current_user)):
         orig = re.sub(r"#\d+$", "", r["key"].split(":", 1)[1]) if ":" in r["key"] else r["name"]
         out.append({"key": r["key"], "name": r["name"], "orig": orig, "renamed": r["key"] in renamed,
                     "type": r["type"],
-                    "source": srcs.get(r["source_id"], ""), "status": r["status"], "latency": r["latency"],
+                    "source": srcs.get(r["source_id"], ""), "source_id": r["source_id"], "status": r["status"], "latency": r["latency"],
                     "latencies": [per_checker.get(lb) for lb in labels],
                     "last_check": r["last_check"], "last_change": r["last_change"],
                     "history": db.loads(r["history"], [])[-30:],
@@ -595,8 +595,14 @@ def build_for(override_text, u=None, hide_offline=None):
         kept = [n for n in nodes if n[0] not in down]
         nodes = kept or nodes
     used = {sid for _, sid, _ in nodes}
-    sources = {s["id"]: s for s in db.q("select id,name,chain,exclusive from sources where enabled=1 order by id")
-               if s["id"] in used}
+    names = {key: p["name"] for key, _, p in nodes}
+    sources = {}
+    for s in db.q("select id,name,chain,exclusive,via from sources where enabled=1 order by id"):
+        if s["id"] not in used:
+            continue
+        # first hops are stored by node key (survives renames); nodes that are gone, hidden or not this user's are skipped
+        via = [names[k] for k in db.loads(s["via"], []) if isinstance(k, str) and k in names]
+        sources[s["id"]] = {"name": s["name"], "chain": s["chain"], "exclusive": s["exclusive"], "via": via}
     cfg = subgen.base_config([(sid, p) for _, sid, p in nodes], sources)
     cfg = subgen.apply_override(cfg, ov)
     return cfg
@@ -660,10 +666,12 @@ async def subscription(token: str):
 USER_MAX_SOURCES = 10
 
 
+MAX_VIA = 10
+
 def _source_out(s):
     return {"id": s["id"], "name": s["name"], "kind": s["kind"], "url": s["url"], "content": s["content"],
             "exclude": s["exclude"], "enabled": s["enabled"], "chain": s["chain"], "exclusive": s["exclusive"],
-            "admin_only": s["admin_only"], "count": len(db.loads(s["proxies"], [])),
+            "admin_only": s["admin_only"], "via": db.loads(s["via"], []), "count": len(db.loads(s["proxies"], [])),
             "last_fetch": s["last_fetch"], "last_error": s["last_error"]}
 
 
@@ -691,6 +699,11 @@ def _source_fields(body, partial=False, flags=("enabled", "chain", "exclusive", 
     for k in flags:
         if k in body:
             f[k] = 1 if body[k] else 0
+    if "via" in body and "chain" in flags:
+        via = body["via"] or []
+        if not isinstance(via, list) or len(via) > MAX_VIA or not all(isinstance(k, str) and 0 < len(k) <= 300 for k in via):
+            raise HTTPException(400, f"第一跳最多选 {MAX_VIA} 个节点")
+        f["via"] = json.dumps(list(dict.fromkeys(via)), ensure_ascii=False)
     if f.get("kind") == "sub" and not re.match(r"^https?://", f.get("url", "")):
         raise HTTPException(400, "订阅链接必须以 http:// 或 https:// 开头")
     return f
