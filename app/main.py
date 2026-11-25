@@ -547,7 +547,8 @@ async def rename_node(body: dict, u=Depends(admin_user)):
     else:
         if len(name) > 64 or any(ord(c) < 32 for c in name):
             raise HTTPException(400, "名称不超过 64 个字，且不能包含控制字符")
-        if name in {subgen.MAIN_GROUP, subgen.AUTO_GROUP, subgen.FALLBACK_GROUP, subgen.TRANSIT_GROUP} | subgen.BUILTIN_TARGETS:
+        if name in {subgen.MAIN_GROUP, subgen.AUTO_GROUP, subgen.FALLBACK_GROUP, subgen.TRANSIT_GROUP,
+                    subgen.EXIT_GROUP} | subgen.BUILTIN_TARGETS:
             raise HTTPException(400, "不能和代理组或 DIRECT / REJECT 同名")
         taken = db.one("select key from node_status where name=? and key<>?", (name, key))
         if taken:
@@ -565,7 +566,7 @@ def _groups_for_help(u):
     nodes = engine.nodes_for(u)
     used = {sid for _, sid, _ in nodes}
     rows = [r for r in db.q("select id, name, chain from sources where enabled=1 order by id") if r["id"] in used]
-    transit = [subgen.TRANSIT_GROUP] if any(r["chain"] for r in rows) else []
+    transit = [subgen.EXIT_GROUP, subgen.TRANSIT_GROUP] if any(r["chain"] for r in rows) else []
     return [subgen.MAIN_GROUP, subgen.AUTO_GROUP, subgen.FALLBACK_GROUP] + transit + [r["name"] for r in rows]
 
 

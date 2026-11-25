@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 import subgen
@@ -79,6 +81,42 @@ def test_validate_reports_missing_dialer_proxy():
     cfg = build()
     cfg["proxy-groups"] = [g for g in cfg["proxy-groups"] if g["name"] != subgen.TRANSIT_GROUP]
     assert any("dialer-proxy" in w for w in subgen.validate(cfg))
+
+
+LANDING = {"name": "HK landing", "type": "vless", "server": "l.example.com", "port": 443, "uuid": "u"}
+
+
+def build_landing(override=None):
+    sources = {**SOURCES, 3: {**SOURCES[3], "name": "🏠 静态住宅IP", "via": ["US"]},
+               4: {"name": "落地", "chain": 1, "exclusive": 0, "via": ["US"]}}
+    nodes = [(1, dict(AIRPORT)), (2, dict(SELF)), (3, dict(RESI)), (4, dict(LANDING))]
+    cfg = subgen.base_config(nodes, sources)
+    return cfg if override is None else subgen.apply_override(cfg, subgen.parse_override(override))
+
+
+def test_exit_group_offers_transit_and_landing_nodes():
+    g = groups(build_landing())
+    assert g[subgen.EXIT_GROUP]["type"] == "select"
+    # transit first (the default), then chained nodes that are not exclusive; the residential one stays out
+    assert g[subgen.EXIT_GROUP]["proxies"] == [subgen.TRANSIT_GROUP, "HK landing"]
+    assert "HK landing" not in g[subgen.TRANSIT_GROUP]["proxies"]        # would dial through itself
+    assert g["🔗 落地 前置"]["proxies"] == ["US", subgen.TRANSIT_GROUP]
+
+
+def test_exit_group_only_with_chained_sources():
+    nodes = [(1, dict(AIRPORT)), (2, dict(SELF))]
+    cfg = subgen.base_config(nodes, {1: SOURCES[1], 2: SOURCES[2]})
+    assert subgen.EXIT_GROUP not in groups(cfg)
+    assert groups(build())[subgen.EXIT_GROUP]["proxies"] == [subgen.TRANSIT_GROUP]   # only residential: transit alone
+
+
+def test_example_admin_rules_use_the_exit_group():
+    with open(os.path.join(os.path.dirname(__file__), "..", "examples", "ai-residential-override.yaml"), encoding="utf-8") as f:
+        cfg = build_landing(f.read())
+    assert subgen.validate(cfg) == []
+    assert [g["name"] for g in cfg["proxy-groups"]] == [
+        subgen.EXIT_GROUP, subgen.TRANSIT_GROUP, "🔗 静态住宅IP 前置", "🔗 落地 前置", "🏠 静态住宅IP"]
+    assert cfg["rules"][-1] == f"MATCH,{subgen.EXIT_GROUP}"
 
 
 def test_udp_defaults_on_for_capable_protocols():
