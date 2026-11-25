@@ -33,6 +33,54 @@ def test_chain_and_exclusive_sources():
     assert "SG home" in g[subgen.MAIN_GROUP]["proxies"]           # but can still be picked manually
 
 
+def build_via(via, extra_sources=None, extra_nodes=()):
+    sources = {**SOURCES, 3: {**SOURCES[3], "name": "🏠 静态住宅IP", "via": via}, **(extra_sources or {})}
+    nodes = [(1, dict(AIRPORT)), (2, dict(SELF)), (3, dict(RESI)), *extra_nodes]
+    return subgen.base_config(nodes, sources)
+
+
+def test_chained_source_with_first_hops_gets_its_own_fallback_group():
+    cfg = build_via(["US", "HK 01"])
+    g = groups(cfg)
+    name = "🔗 静态住宅IP 前置"
+    resi = next(p for p in cfg["proxies"] if p["name"] == "SG home")
+    assert resi["dialer-proxy"] == name
+    assert g[name]["type"] == "fallback"
+    assert g[name]["proxies"] == ["US", "HK 01", subgen.TRANSIT_GROUP]   # picked order, transit last
+    assert g[subgen.TRANSIT_GROUP]["proxies"] == ["HK 01", "US"]          # transit itself unchanged
+    assert subgen.validate(subgen.apply_override(cfg, {"rules": ["MATCH,节点选择"]})) == []
+
+
+def test_first_hops_skip_missing_and_chained_nodes():
+    other = {"name": "JP home", "type": "ss", "server": "j.example.com", "port": 1, "cipher": "aes-128-gcm", "password": "p"}
+    cfg = build_via(["gone", "JP home", "US", "US"], {4: {"name": "住宅2", "chain": 1, "exclusive": 1}}, [(4, other)])
+    name = "🔗 静态住宅IP 前置"
+    assert groups(cfg)[name]["proxies"] == ["US", subgen.TRANSIT_GROUP]
+    jp = next(p for p in cfg["proxies"] if p["name"] == "JP home")
+    assert jp["dialer-proxy"] == subgen.TRANSIT_GROUP                    # source without via keeps the old behaviour
+
+
+def test_no_usable_first_hop_falls_back_to_transit():
+    for via in ([], ["gone"], None):
+        cfg = build_via(via)
+        resi = next(p for p in cfg["proxies"] if p["name"] == "SG home")
+        assert resi["dialer-proxy"] == subgen.TRANSIT_GROUP
+        assert not any(g["name"].startswith("🔗") for g in cfg["proxy-groups"])
+
+
+def test_keep_proxy_groups_keeps_groups_nodes_dial_through():
+    cfg = subgen.apply_override(build_via(["US"]), subgen.parse_override(
+        "keep-proxy-groups: ['🏠 静态住宅IP']\nrules: ['MATCH,🏠 静态住宅IP']"))
+    assert [g["name"] for g in cfg["proxy-groups"]] == [subgen.TRANSIT_GROUP, "🔗 静态住宅IP 前置", "🏠 静态住宅IP"]
+    assert subgen.validate(cfg) == []
+
+
+def test_validate_reports_missing_dialer_proxy():
+    cfg = build()
+    cfg["proxy-groups"] = [g for g in cfg["proxy-groups"] if g["name"] != subgen.TRANSIT_GROUP]
+    assert any("dialer-proxy" in w for w in subgen.validate(cfg))
+
+
 def test_udp_defaults_on_for_capable_protocols():
     for p in build()["proxies"]:
         assert p.get("udp") is True

@@ -174,6 +174,8 @@ def init():
         x("alter table sources add column admin_only integer not null default 0")
         # chained sources are the residential-IP ones: never hand them to ordinary users
         x("update sources set admin_only=1 where chain=1")
+    if "via" not in cols:  # chained sources: node keys to try as the first hop, in order ('[]' = follow TRANSIT_GROUP)
+        x("alter table sources add column via text not null default '[]'")
     if "latencies" not in {r["name"] for r in q("pragma table_info(node_status)")}:
         x("alter table node_status add column latencies text not null default '{}'")
     ucols = {r["name"] for r in q("pragma table_info(users)")}

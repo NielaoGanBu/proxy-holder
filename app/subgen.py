@@ -1,5 +1,6 @@
 """Build per-user mihomo/Clash subscription configs and apply user overrides."""
 import copy
+import re
 
 import yaml
 
@@ -119,11 +120,19 @@ def _deep_merge(a, b):
     return out
 
 
+def via_group_name(source_name):
+    """Name of a chained source's own first-hop group: "🏠 静态住宅IP" -> "🔗 静态住宅IP 前置"."""
+    core = re.sub(r"^[^\w]+", "", source_name).strip() or source_name
+    return f"🔗 {core} 前置"
+
+
 def base_config(nodes, sources):
     """nodes: list of (source_id, proxy dict) with unique names.
-    sources: {id: {"name": str, "chain": 0/1, "exclusive": 0/1}}.
+    sources: {id: {"name": str, "chain": 0/1, "exclusive": 0/1, "via": [node names]}}.
 
     chain     -> the source's nodes connect through TRANSIT_GROUP (mihomo dialer-proxy)
+    via       -> with chain: instead connect through a fallback group of these nodes, tried in
+                 order, with TRANSIT_GROUP as the last resort
     exclusive -> the source's nodes stay out of the automatic groups, so they are only
                  used when a rule or the user picks them explicitly
     """
@@ -156,6 +165,23 @@ def base_config(nodes, sources):
         src_groups.append({"name": gname, "type": "select" if len(members) == 1 else "url-test",
                            "proxies": members,
                            **({} if len(members) == 1 else {"url": TEST_URL, "interval": 300, "tolerance": 50})})
+    via_groups = []
+    for sid, src in sources.items():
+        if not src.get("chain"):
+            continue
+        # a chained node as a first hop would chain twice (or loop), so only plain nodes qualify
+        hops = [n for n in dict.fromkeys(src.get("via") or []) if n in names and n not in chained]
+        own = [p for (s, _), p in zip(nodes, proxies) if s == sid]
+        if not hops or not own:
+            continue
+        gname = via_group_name(src["name"])
+        while gname in taken:
+            gname += " 组"
+        taken.add(gname)
+        via_groups.append({"name": gname, "type": "fallback", "proxies": hops + [TRANSIT_GROUP],
+                           "url": TEST_URL, "interval": 300})
+        for p in own:
+            p["dialer-proxy"] = gname
     test = {"url": TEST_URL, "interval": 300}
     pool = [n for n in names if n not in exclusive] or names or ["DIRECT"]
     groups = [
@@ -168,6 +194,7 @@ def base_config(nodes, sources):
         transit = [n for n in names if n not in chained and n not in exclusive] or ["DIRECT"]
         # manual pick: the first node in the admin's order is the default, the user switches in the client
         groups.append({"name": TRANSIT_GROUP, "type": "select", "proxies": transit})
+        groups += via_groups
     cfg["proxies"] = proxies
     cfg["proxy-groups"] = groups + src_groups
     cfg["rules"] = [f"MATCH,{MAIN_GROUP}"]
@@ -188,6 +215,14 @@ def apply_override(cfg, ov):
     if keep:
         # hide the generated groups the user does not want; their membership stays dynamic
         keep = {str(n) for n in keep}
+        # a group a node dials through must stay, or that node cannot connect at all
+        by_name = {g.get("name"): g for g in cfg.get("proxy-groups", []) if isinstance(g, dict)}
+        need = [p.get("dialer-proxy") for p in cfg["proxies"] if isinstance(p, dict) and p.get("dialer-proxy")]
+        while need:
+            n = need.pop()
+            if n in by_name and n not in keep:
+                keep.add(n)
+                need += [m for m in by_name[n].get("proxies") or [] if m in by_name]
         cfg["proxy-groups"] = [g for g in cfg.get("proxy-groups", []) if g.get("name") in keep]
     cfg["proxy-groups"] = ((ov.get("prepend-proxy-groups") or []) + cfg.get("proxy-groups", [])
                            + (ov.get("append-proxy-groups") or []))
@@ -208,6 +243,10 @@ def validate(cfg):
         for m in g.get("proxies") or []:
             if m not in targets:
                 warns.append(f"代理组「{g.get('name')}」引用了不存在的节点或组：{m}")
+    for p in cfg.get("proxies", []):
+        d = p.get("dialer-proxy") if isinstance(p, dict) else None
+        if d and d not in groups | proxies:
+            warns.append(f"节点「{p.get('name')}」的前置（dialer-proxy）不存在：{d}")
     has_match = False
     for i, r in enumerate(cfg.get("rules") or []):
         if not isinstance(r, str):
