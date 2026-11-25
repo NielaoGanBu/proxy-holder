@@ -6,16 +6,16 @@
 <meta name="referrer" content="no-referrer">
 <title>Babel Host · 订阅中心</title>
 <link rel="icon" href="/static/favicon.svg?v=1" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=14">
+<link rel="stylesheet" href="/static/style.css?v=15">
 </head>
 <body>
 <div id="login" class="login hidden">
   <form id="login-form" class="login-card">
-    <div class="brand big"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="32" height="32">Babel Host</div>
-    <p class="muted">登录以查看节点状态和管理分流规则</p>
+    <div class="brand big"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="32" height="32"><span>Babel Host</span></div>
+    <p class="muted auth-sub">登录控制台，查看节点遥测并管理云端分流规则</p>
     <label>用户名<input name="username" autocomplete="username" required></label>
     <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
-    <button class="btn primary" type="submit">登录</button>
+    <button class="btn primary lg-btn" type="submit">登录</button>
     <p id="login-err" class="err"></p>
     <p class="muted login-foot"><a href="/">← 返回首页</a><a href="#register">有邀请码？注册账号</a></p>
   </form>
@@ -23,7 +23,7 @@
 
 <div id="register" class="login hidden">
   <form id="reg-form" class="login-card reg-card" novalidate>
-    <div class="brand big"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="32" height="32">Babel Host</div>
+    <div class="brand big"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="32" height="32"><span>Babel Host</span></div>
     <div>
       <h1 class="reg-title">用邀请码注册</h1>
       <p class="muted reg-sub">先验证邀请码，再验证邮箱，最后设置用户名和密码。</p>
@@ -51,21 +51,33 @@
       <label>密码（至少 8 位）<input name="password" type="password" autocomplete="new-password"></label>
       <label>再输入一次密码<input name="password2" type="password" autocomplete="new-password"></label>
     </fieldset>
-    <button class="btn primary" type="submit" id="reg-submit" disabled>注册并登录</button>
+    <button class="btn primary lg-btn" type="submit" id="reg-submit" disabled>注册并登录</button>
     <p id="reg-err" class="err" role="alert"></p>
     <p class="muted login-foot"><a href="#">← 已有账号，去登录</a><a href="/">返回首页</a></p>
   </form>
 </div>
 
 <div id="app" class="shell hidden">
-  <header class="topbar">
-    <a class="brand" href="/" title="返回首页"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="26" height="26">Babel Host</a>
+  <aside class="sidebar" aria-label="控制台导航">
+    <div class="side-head">
+      <a class="brand" href="/" title="返回首页"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="26" height="26"><span>Babel Host</span></a>
+      <div class="who-mobile"><span id="who-m"></span><button id="logout-m" class="side-out" type="button">退出</button></div>
+    </div>
     <nav id="nav" class="nav"></nav>
-    <div class="who"><span id="who"></span><button id="logout" class="btn ghost sm">退出</button></div>
-  </header>
+    <div class="who">
+      <div class="who-meta">
+        <span class="who-avatar" id="who-avatar" aria-hidden="true">U</span>
+        <div class="who-text">
+          <span id="who" class="who-name"></span>
+          <span id="who-role" class="who-role"></span>
+        </div>
+      </div>
+      <button id="logout" class="side-out" type="button">退出</button>
+    </div>
+  </aside>
   <main id="view" class="view"></main>
 </div>
-<div id="toast" class="toast"></div>
-<script src="/static/app.js?v=17"></script>
+<div id="toast" class="toast" role="status"></div>
+<script src="/static/app.js?v=18"></script>
 </body>
 </html>

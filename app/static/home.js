@@ -31,12 +31,10 @@
   $(".lc-copy").addEventListener("click", () => toast("登录后在「我的订阅」里复制你自己的链接"));
 
   // ---------- 客户端下载：按 /api/client/version 的 manifest 填按钮 ----------
-  // files 的键形如 android-arm64、windows-x64、macos-universal：前缀决定放进哪张卡片，后缀决定按钮文字
   const ARCH = { arm64: "ARM64", "arm64-v8a": "ARM64", armv7: "ARMv7", "armeabi-v7a": "ARMv7", x86_64: "x86_64", x64: "64 位", amd64: "64 位",
     universal: "通用版", apple: "Apple 芯片", intel: "Intel", setup: "安装版", portable: "便携版", zip: "压缩包" };
   const OS_PREFIX = { android: ["android"], windows: ["windows", "win"], macos: ["macos", "mac", "darwin"] };
   const OS_NAME = { android: "Android", windows: "Windows", macos: "macOS" };
-  // 最常用的排第一个（主按钮）：Apple 芯片在 Intel 前，安装版在压缩包前
   const PREFER = ["arm64", "arm64-v8a", "setup", "universal", "amd64", "x64", "x86_64", "portable", "zip"];
   const rank = (k) => { const i = PREFER.indexOf(k.slice(k.indexOf("-") + 1)); return i < 0 ? PREFER.length : i; };
   fetch("/api/client/version", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((v) => {
@@ -80,19 +78,21 @@
   const onScroll = () => nav.classList.toggle("scrolled", scrollY > 8);
   addEventListener("scroll", onScroll, { passive: true }); onScroll();
 
-  // ---------- 延迟走势小图（和控制台同一种画法）----------
+  // ---------- 延迟走势胶囊小图（85:10:5：常规柱退回中性灰，最新与异常点亮信号色）----------
   const NS = "http://www.w3.org/2000/svg";
   $$("[data-spark]").forEach((td) => {
-    const v = td.dataset.spark.split(",").map(Number), w = 120, ht = 22, bw = w / 30, max = Math.max(300, ...v);
+    const v = td.dataset.spark.split(",").map(Number), w = 132, ht = 22, bw = w / 30, max = Math.max(220, ...v);
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("width", w); svg.setAttribute("height", ht); svg.setAttribute("viewBox", `0 0 ${w} ${ht}`);
     svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "最近 30 次延迟");
     v.forEach((x, i) => {
-      const r = document.createElementNS(NS, "rect"), bh = x ? Math.max(3, (x / max) * (ht - 2)) : ht;
-      r.setAttribute("x", w - (v.length - i) * bw + 0.5); r.setAttribute("width", Math.max(1, bw - 1));
-      r.setAttribute("y", ht - bh); r.setAttribute("height", bh); r.setAttribute("rx", 1);
-      r.setAttribute("fill", x ? (x < 300 ? "var(--ok)" : x < 800 ? "var(--warn)" : "var(--bad)") : "var(--bad)");
-      r.setAttribute("opacity", x ? "0.75" : "0.35");
+      const r = document.createElementNS(NS, "rect"), bh = x ? Math.max(6, (x / max) * (ht - 2)) : ht - 2;
+      const last = i === v.length - 1;
+      r.setAttribute("x", w - (v.length - i) * bw + 0.7); r.setAttribute("width", Math.max(1.5, bw - 1.4));
+      r.setAttribute("y", ht - bh); r.setAttribute("height", bh); r.setAttribute("rx", 1.5);
+      const fill = !x ? "var(--bad)" : x >= 800 ? "var(--bad)" : x >= 300 ? "var(--warn)" : last ? "var(--accent)" : "var(--spark-base)";
+      r.setAttribute("fill", fill);
+      r.setAttribute("opacity", !x ? "0.42" : last || x >= 300 ? "0.92" : "0.95");
       svg.append(r);
     });
     td.append(svg);
@@ -100,8 +100,8 @@
 
   // ---------- 规则试一试 ----------
   const src = $("#rule-src"), dom = $("#rule-domain"), out = $("#rule-out");
-  const DEFAULT_RULES = 9; // 默认规则：private / ads / ai / global / cn / telegram_ip / GEOIP private / cn_ip / MATCH
-  const SETS = [ // 默认规则集里挑了一小部分常见域名，用来演示匹配顺序
+  const DEFAULT_RULES = 9;
+  const SETS = [
     { name: "RULE-SET,private", target: "DIRECT", list: ["localhost", "local", "lan"] },
     { name: "RULE-SET,ads", target: "REJECT", list: ["doubleclick.net", "googlesyndication.com", "adservice.google.com"] },
     { name: "RULE-SET,ai", target: "节点选择", list: ["openai.com", "chatgpt.com", "anthropic.com", "claude.ai", "gemini.google.com", "perplexity.ai"] },
@@ -133,7 +133,6 @@
     const { rules, bad } = parse();
     ruleCount = rules.length + DEFAULT_RULES;
     const st = $("#ed-status");
-    st.querySelector(".dot").className = "dot " + (bad.length ? "warn" : "ok");
     st.querySelector(".dot").className = "dot " + (typing ? "" : bad.length ? "warn" : "ok");
     $("#ed-status-text").textContent = typing ? "正在输入…"
       : bad.length ? `第 ${bad.join("、")} 行写法不对，保存前要改一下`
@@ -146,7 +145,7 @@
     tgtEl.textContent = res.target;
     if (res.mine) { const s = document.createElement("small"); s.textContent = "你写的规则"; tgtEl.append(s); }
     const key = res.rule + res.target;
-    if (key !== lastKey && window.gsap && !reduce()) gsap.fromTo(out, { scale: 0.97, opacity: 0.6 }, { scale: 1, opacity: 1, duration: 0.35, ease: "back.out(2)" });
+    if (key !== lastKey && window.gsap && !reduce()) gsap.fromTo(out, { scale: 0.98, opacity: 0.65 }, { scale: 1, opacity: 1, duration: 0.32, ease: "back.out(1.8)" });
     lastKey = key;
   }
   src.addEventListener("input", () => { userEdited = true; typing = false; run(); });
@@ -154,7 +153,7 @@
   $$("#rule-chips button").forEach((b) => b.addEventListener("click", () => { dom.value = b.textContent; run(); }));
   run();
 
-  // 保存：规则沿着线送到每台设备，规则数跳到新值
+  // 保存：规则沿着线送到每台设备
   const saveBtn = $("#rule-save");
   saveBtn.addEventListener("click", () => {
     typing = false;
@@ -168,7 +167,7 @@
         if (window.gsap && !reduce()) {
           const o = { v: Number(rc.textContent) };
           gsap.to(o, { v: ruleCount, duration: 0.5, delay: i * 0.08, ease: "power2.out", onUpdate: () => { rc.textContent = Math.round(o.v); } });
-          gsap.fromTo(d, { y: 0 }, { y: -6, duration: 0.16, delay: i * 0.08, yoyo: true, repeat: 1, ease: "power2.out" });
+          gsap.fromTo(d, { y: 0 }, { y: -5, duration: 0.16, delay: i * 0.08, yoyo: true, repeat: 1, ease: "power2.out" });
           d.classList.add("bump"); setTimeout(() => d.classList.remove("bump"), 900);
         } else rc.textContent = ruleCount;
       });
@@ -184,7 +183,7 @@
     });
     gsap.timeline({ onComplete: () => { flows.forEach(({ f }) => f.remove()); saveBtn.disabled = false; finish(); } })
       .to(saveBtn, { scale: 0.96, duration: 0.08 })
-      .to(saveBtn, { scale: 1, duration: 0.25, ease: "back.out(3)" })
+      .to(saveBtn, { scale: 1, duration: 0.25, ease: "back.out(2.5)" })
       .to(flows.map((x) => x.f), { strokeDashoffset: (i) => -flows[i].len, duration: 0.6, ease: "power1.in", stagger: 0.05 }, "<");
   });
 
@@ -194,7 +193,6 @@
   gsap.registerPlugin(ScrollTrigger);
   ScrollTrigger.config({ ignoreMobileResize: true });
 
-  // 当前区块高亮导航
   $$(".nav-links a").forEach((a) => {
     const sec = $(a.getAttribute("href"));
     if (sec) ScrollTrigger.create({ trigger: sec, start: "top 50%", end: "bottom 50%", onToggle: (s) => a.classList.toggle("active", s.isActive) });
@@ -205,7 +203,6 @@
     if (!ctx.conditions.motion) return;
     const small = ctx.conditions.small;
 
-    // 1. 首屏出场：大标题逐字从遮罩里升起，字距收紧；随后芯片落下
     const title = $(".hero-title");
     $$(".line", title).forEach((line) => {
       line.style.overflow = "hidden"; line.style.paddingBottom = "0.08em";
@@ -215,17 +212,17 @@
       });
       walk(line);
     });
-    // 出场动画只动里层（芯片、卡片），滚动动画只动外层（slot、card-slot），两套不抢同一个属性
     const slots = () => $$(".stage .slot").filter((c) => c.offsetParent);
     const card = $("#link-card"), cardSlot = $(".card-slot");
     const intro = gsap.timeline({ defaults: { ease: "power3.out" } });
-    intro.from($$(".ch", title), { yPercent: 115, duration: 0.8, stagger: 0.035 })
-      .from(title, { letterSpacing: "0.01em", duration: 1.1 }, 0)
-      .from([".hero-sub", ".hero-actions"], { y: 18, opacity: 0, duration: 0.6, stagger: 0.08 }, 0.35)
-      .from(card, { y: 40, opacity: 0, duration: 0.8, ease: "back.out(1.3)" }, 0.5)
-      .from(".stage .chip", { y: -30, opacity: 0, scale: 0.85, duration: 0.7, stagger: 0.06, ease: "back.out(1.6)" }, 0.6);
+    intro.from(".eyebrow", { y: 12, opacity: 0, duration: 0.5 }, 0)
+      .from($$(".ch", title), { yPercent: 115, duration: 0.78, stagger: 0.032 }, 0.05)
+      .from(title, { letterSpacing: "0.01em", duration: 1.0 }, 0.05)
+      .from([".hero-sub", ".hero-actions"], { y: 16, opacity: 0, duration: 0.58, stagger: 0.08 }, 0.35)
+      .from(card, { y: 36, opacity: 0, duration: 0.75, ease: "back.out(1.25)" }, 0.48)
+      .from(".stage-wires path", { opacity: 0, duration: 0.6, stagger: 0.04 }, 0.62)
+      .from(".stage .chip", { y: -24, opacity: 0, scale: 0.88, duration: 0.65, stagger: 0.055, ease: "back.out(1.5)" }, 0.58);
 
-    // 2. 滑动驱动：散落的订阅飞进中间的链接卡片，节点数随之涨到 64
     const countEl = $("[data-hero-count]");
     const total = Number(countEl.dataset.heroCount), counter = { n: 0 };
     const paint = () => {
@@ -233,7 +230,6 @@
       countEl.innerHTML = n >= total ? `<b>${total}</b> 个节点` : `已合并 <b>${n}</b> / ${total} 个节点`;
     };
     paint();
-    // 量的是外层 slot 的布局位置：减掉它当前的位移，刷新（比如手机地址栏伸缩）时不会拿到半路的位置
     const toCard = (slot, axis) => {
       const a = slot.getBoundingClientRect(), b = cardSlot.getBoundingClientRect();
       const ax = a.left + a.width / 2 - gsap.getProperty(slot, "x"), ay = a.top + a.height / 2 - gsap.getProperty(slot, "y");
@@ -241,53 +237,49 @@
       return axis === "x" ? bx - ax : by - ay;
     };
     const tl = gsap.timeline({
-      scrollTrigger: { trigger: ".hero", pin: ".hero-pin", start: "top top", end: small ? "+=90%" : "+=130%", scrub: 0.5, anticipatePin: 1, invalidateOnRefresh: true },
+      scrollTrigger: { trigger: ".hero", pin: ".hero-pin", start: "top top", end: small ? "+=85%" : "+=125%", scrub: 0.5, anticipatePin: 1, invalidateOnRefresh: true },
     });
-    tl.to(".hero-title", { scale: 0.8, y: small ? -10 : -30, transformOrigin: "50% 0%", ease: "none", duration: 1 }, 0)
-      .to(".hero-more", { opacity: 0, y: -24, ease: "none", duration: 0.5 }, 0)
-      .to(slots(), { x: (i, c) => toCard(c, "x"), y: (i, c) => toCard(c, "y"), scale: 0.3, opacity: 0, ease: "power3.in", duration: 0.55, stagger: 0.07 }, 0.05)
+    tl.to(".hero-title", { scale: 0.82, y: small ? -10 : -28, transformOrigin: "50% 0%", ease: "none", duration: 1 }, 0)
+      .to([".eyebrow", ".hero-more"], { opacity: 0, y: -20, ease: "none", duration: 0.45 }, 0)
+      .to(".stage-wires", { opacity: 0, ease: "none", duration: 0.35 }, 0.05)
+      .to(slots(), { x: (i, c) => toCard(c, "x"), y: (i, c) => toCard(c, "y"), scale: 0.3, opacity: 0, ease: "power3.in", duration: 0.55, stagger: 0.06 }, 0.05)
       .to(counter, { n: total, ease: "none", duration: 0.9, onUpdate: paint }, 0.1)
-      .to(cardSlot, { scale: small ? 1.04 : 1.12, ease: "power2.inOut", duration: 1 }, 0);
+      .to(cardSlot, { scale: small ? 1.03 : 1.1, ease: "power2.inOut", duration: 1 }, 0);
 
-    // 3. 区块按内容出场：列表沿阅读方向依次展开，卡片带重量落下
     ScrollTrigger.batch(".feature-list li", {
       start: "top 88%", once: true,
-      onEnter: (els) => gsap.from(els, { x: -24, opacity: 0, duration: 0.6, stagger: 0.07, ease: "power3.out" }),
+      onEnter: (els) => gsap.from(els, { y: 20, opacity: 0, duration: 0.55, stagger: 0.06, ease: "power3.out" }),
     });
-    gsap.from(".sources-panel li", { scrollTrigger: { trigger: ".sources-panel", start: "top 85%", once: true }, x: -16, opacity: 0, duration: 0.45, stagger: 0.06, ease: "power2.out" });
+    gsap.from(".sources-panel li", { scrollTrigger: { trigger: ".sources-panel", start: "top 85%", once: true }, x: -14, opacity: 0, duration: 0.45, stagger: 0.06, ease: "power2.out" });
     $$(".sec-title, .sec-lead, .cta-title").forEach((el) => {
-      if (el.closest(".cta-band")) return;
-      if (el.closest(".merge-side")) return;
-      gsap.from(el, { scrollTrigger: { trigger: el, start: "top 88%", once: true }, y: 28, opacity: 0, duration: 0.7, ease: "power3.out" });
+      if (el.closest(".cta-band") || el.closest(".merge-side")) return;
+      gsap.from(el, { scrollTrigger: { trigger: el, start: "top 88%", once: true }, y: 24, opacity: 0, duration: 0.65, ease: "power3.out" });
     });
-    gsap.from(".merge-side > *", { scrollTrigger: { trigger: ".merge", start: "top 80%", once: true }, y: 28, opacity: 0, duration: 0.7, stagger: 0.08, ease: "power3.out" });
-    gsap.from(".dl-card", { scrollTrigger: { trigger: ".dl-grid", start: "top 85%", once: true }, y: 36, opacity: 0, duration: 0.6, stagger: 0.08, ease: "back.out(1.3)" });
-    gsap.from(".editor", { scrollTrigger: { trigger: ".editor", start: "top 85%", once: true }, y: 60, opacity: 0, duration: 0.8, ease: "back.out(1.1)" });
+    gsap.from(".merge-side > *", { scrollTrigger: { trigger: ".merge", start: "top 82%", once: true }, y: 24, opacity: 0, duration: 0.65, stagger: 0.07, ease: "power3.out" });
+    gsap.from(".dl-card", { scrollTrigger: { trigger: ".dl-grid", start: "top 85%", once: true }, y: 28, opacity: 0, duration: 0.55, stagger: 0.08, ease: "power3.out" });
+    gsap.from(".editor", { scrollTrigger: { trigger: ".editor", start: "top 85%", once: true }, y: 42, opacity: 0, duration: 0.72, ease: "power3.out" });
 
-    // 同步线先描出来，设备卡片随后落位
     const lines = $$(".sync-lines path");
     lines.forEach((p) => { const len = p.getTotalLength(); p.style.strokeDasharray = len; p.style.strokeDashoffset = len; });
     gsap.timeline({ scrollTrigger: { trigger: ".sync", start: "top 85%", once: true } })
       .to(lines, { strokeDashoffset: 0, duration: 0.6, stagger: 0.08, ease: "power2.out", onComplete: () => lines.forEach((p) => { p.style.strokeDasharray = ""; p.style.strokeDashoffset = ""; }) })
-      .from(".device", { y: -24, opacity: 0, duration: 0.55, stagger: 0.08, ease: "back.out(1.6)" }, "-=0.25");
+      .from(".device", { y: -20, opacity: 0, duration: 0.5, stagger: 0.08, ease: "power3.out" }, "-=0.25");
 
-    // 数字从 0 滚到目标值，走势小图从底部长出来
     gsap.timeline({ scrollTrigger: { trigger: ".mon-board", start: "top 80%", once: true } })
-      .from(".stat", { y: 30, opacity: 0, duration: 0.55, stagger: 0.07, ease: "back.out(1.4)" })
+      .from(".stat", { y: 24, opacity: 0, duration: 0.5, stagger: 0.06, ease: "power3.out" })
       .add(() => $$(".stat [data-count]").forEach((el) => {
         const to = Number(el.dataset.count), o = { v: 0 };
-        gsap.to(o, { v: to, duration: 0.9, ease: "power2.out", onUpdate: () => { el.textContent = Math.round(o.v); } });
+        gsap.to(o, { v: to, duration: 0.85, ease: "power2.out", onUpdate: () => { el.textContent = Math.round(o.v); } });
       }), 0.1)
-      .from(".nodes", { y: 40, opacity: 0, duration: 0.6, ease: "power3.out" }, 0.15)
-      .from(".nodes rect", { scaleY: 0, duration: 0.5, stagger: 0.006, ease: "power2.out" }, 0.4)
-      .from("#mail", { x: 60, y: -10, rotation: 4, opacity: 0, duration: 0.7, ease: "power3.out" }, 0.9);
+      .from(".nodes", { y: 32, opacity: 0, duration: 0.58, ease: "power3.out" }, 0.15)
+      .from(".nodes rect", { scaleY: 0, duration: 0.45, stagger: 0.005, ease: "power2.out" }, 0.35)
+      .from("#mail", { x: 48, y: -8, rotation: 2.5, opacity: 0, duration: 0.65, ease: "power3.out" }, 0.78);
 
     gsap.timeline({ scrollTrigger: { trigger: ".cta-band", start: "top 85%", once: true } })
-      .from(".cta-band", { y: 50, opacity: 0, duration: 0.75, ease: "back.out(1.15)" })
-      .from(".cta-main > *:not(.cta-title)", { y: 16, opacity: 0, duration: 0.45, stagger: 0.07, ease: "power2.out" }, 0.25)
-      .from(".cta-steps li", { x: 24, opacity: 0, duration: 0.5, stagger: 0.08, ease: "power3.out" }, 0.3);
+      .from(".cta-band", { y: 40, opacity: 0, duration: 0.7, ease: "power3.out" })
+      .from(".cta-main > *:not(.cta-title)", { y: 14, opacity: 0, duration: 0.42, stagger: 0.06, ease: "power2.out" }, 0.22)
+      .from(".cta-steps li", { x: 20, opacity: 0, duration: 0.48, stagger: 0.07, ease: "power3.out" }, 0.28);
 
-    // 云端规则：滚动把一条新规则敲进编辑器，哔哩哔哩的去向随之改变；往回滚就删掉
     if (!userEdited) {
       const extra = "\n  - DOMAIN-SUFFIX,bilibili.com,节点选择";
       ScrollTrigger.create({
@@ -305,7 +297,6 @@
 
     return () => { $$(".ch", title).forEach((c) => c.replaceWith(c.textContent)); };
   });
-  // 首屏固定会在页面加载后插入滚动距离，带锚点打开时要按新布局重新定位
   addEventListener("load", () => {
     ScrollTrigger.refresh();
     const target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));

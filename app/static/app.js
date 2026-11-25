@@ -56,7 +56,6 @@ function modal(title, body, onOk, okText = "保存", { cancel = true } = {}) {
   const close = () => bg.remove();
   const ok = h("button", { class: "btn primary" }, okText);
   ok.addEventListener("click", busy(ok, async () => { if ((await onOk()) !== false) close(); }));
-  // close on a backdrop click only when the press also started on the backdrop (not a drag out of the dialog)
   let downOnBg = false;
   const bg = h("div", { class: "modal-bg", onmousedown: (e) => { downOnBg = e.target === bg; },
     onclick: (e) => { if (e.target === bg && downOnBg) close(); } },
@@ -65,22 +64,49 @@ function modal(title, body, onOk, okText = "保存", { cancel = true } = {}) {
   document.body.append(bg);
   const first = bg.querySelector("input,textarea,select"); if (first) first.focus();
 }
+
+// 统一极简线性 SVG 图标（16×16，线宽 1.75）
+const ICONS = {
+  nodes: '<path d="M2 12h3l2-6 3 10 2-4h2"/>',
+  sub: '<path d="M10 13a5 5 0 0 0 7.54.54l2-2a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-2 2a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  rules: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  mysources: '<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><line x1="7" y1="7" x2="7.01" y2="7"/><line x1="7" y1="17" x2="7.01" y2="17"/>',
+  sources: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/>',
+  users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  events: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
+};
+function navIcon(id) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", id === "nodes" ? "0 0 16 16" : "0 0 24 24");
+  s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor");
+  s.setAttribute("stroke-width", id === "nodes" ? "1.6" : "1.8");
+  s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
+  s.setAttribute("aria-hidden", "true");
+  s.innerHTML = ICONS[id] || "";
+  return s;
+}
+
+// 胶囊延迟走势图（常规基线退回中性浅灰，最新有效值点亮钴蓝、中高延迟琥珀/绯红）
 function spark(hist) {
-  const w = 96, hgt = 22, n = hist.length;
+  const w = 112, hgt = 22, n = hist.length;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", "spark"); svg.setAttribute("width", w); svg.setAttribute("height", hgt);
   svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
   if (!n) return svg;
-  const max = Math.max(300, ...hist);
+  const max = Math.max(220, ...hist);
   const bw = w / 30;
   hist.forEach((v, i) => {
     const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
     const x = w - (n - i) * bw;
-    const bh = v ? Math.max(3, (v / max) * (hgt - 2)) : hgt;
-    r.setAttribute("x", x + 0.5); r.setAttribute("width", Math.max(1, bw - 1));
-    r.setAttribute("y", hgt - bh); r.setAttribute("height", bh); r.setAttribute("rx", 1);
-    r.setAttribute("fill", v ? (v < 300 ? "var(--ok)" : v < 800 ? "var(--warn)" : "var(--bad)") : "var(--bad)");
-    r.setAttribute("opacity", v ? "0.75" : "0.35");
+    const bh = v ? Math.max(6, (v / max) * (hgt - 2)) : hgt - 2;
+    const last = i === n - 1;
+    r.setAttribute("x", x + 0.6); r.setAttribute("width", Math.max(1.4, bw - 1.2));
+    r.setAttribute("y", hgt - bh); r.setAttribute("height", bh); r.setAttribute("rx", 1.5);
+    const fill = !v ? "var(--bad)" : v >= 800 ? "var(--bad)" : v >= 300 ? "var(--warn)" : last ? "var(--accent)" : "var(--spark-base)";
+    r.setAttribute("fill", fill);
+    r.setAttribute("opacity", !v ? "0.42" : last || v >= 300 ? "0.95" : "0.95");
     const t = document.createElementNS("http://www.w3.org/2000/svg", "title");
     t.textContent = v ? `${v} ms` : "失败"; r.append(t);
     svg.append(r);
@@ -91,25 +117,23 @@ function spark(hist) {
 // ---------- state & routing ----------
 let me = null, refreshTimer = null;
 const ROUTES = [
-  { id: "nodes", name: "节点状态", render: viewNodes },
-  { id: "sub", name: "我的订阅", render: viewSub },
-  { id: "rules", name: "分流规则", render: viewRules },
-  { id: "download", name: "下载客户端", render: viewDownload },
-  { id: "mysources", name: "我的节点", render: viewMySources, user: true },
-  { id: "sources", name: "节点来源", render: viewSources, admin: true },
-  { id: "users", name: "用户管理", render: viewUsers, admin: true },
-  { id: "settings", name: "系统设置", render: viewSettings, admin: true },
-  { id: "events", name: "事件日志", render: viewEvents, admin: true },
+  { id: "nodes", name: "节点状态", group: "工作台", render: viewNodes },
+  { id: "sub", name: "我的订阅", group: "工作台", render: viewSub },
+  { id: "rules", name: "分流规则", group: "工作台", render: viewRules },
+  { id: "mysources", name: "我的节点", group: "工作台", render: viewMySources, user: true },
+  { id: "download", name: "下载客户端", group: "工作台", render: viewDownload },
+  { id: "sources", name: "节点来源", group: "管理", render: viewSources, admin: true },
+  { id: "users", name: "用户管理", group: "管理", render: viewUsers, admin: true },
+  { id: "settings", name: "系统设置", group: "管理", render: viewSettings, admin: true },
+  { id: "events", name: "事件日志", group: "管理", render: viewEvents, admin: true },
 ];
 let shownRoute = null, routeSeq = 0;
-// admin: tabs only admins see; user: tabs only ordinary accounts see (admins manage the shared pool instead)
 const allowedRoutes = () => ROUTES.filter((r) => me.is_admin ? !r.user : !r.admin);
 function showLogin() {
   me = null; clearInterval(refreshTimer);
   routeSeq++; shownRoute = null; $("#view").replaceChildren();
   $("#app").classList.add("hidden"); showAuthPanel();
 }
-// signed out: #register (optionally #register=CODE from an invite link) shows sign-up, anything else the login form
 function showAuthPanel() {
   const m = location.hash.match(/^#register(?:=(.*))?$/);
   $("#login").classList.toggle("hidden", !!m);
@@ -119,10 +143,18 @@ function showAuthPanel() {
 async function boot() {
   try { me = await api("/api/me"); } catch { return showLogin(); }
   $("#login").classList.add("hidden"); $("#register").classList.add("hidden"); $("#app").classList.remove("hidden");
-  $("#who").textContent = me.username + (me.is_admin ? "（管理员）" : "");
-  const nav = $("#nav"); nav.classList.remove("pill-ready");
-  nav.replaceChildren(h("span", { class: "nav-pill", "aria-hidden": "true" }),
-    ...allowedRoutes().map((x) => h("a", { href: "#" + x.id, "data-id": x.id }, x.name)));
+  $("#who").textContent = me.username;
+  $("#who-role").textContent = me.is_admin ? "管理员" : "普通用户";
+  $("#who-avatar").textContent = (me.username || "U").slice(0, 1);
+  $("#who-m").textContent = me.username;
+  const nav = $("#nav");
+  const nodes = [];
+  let lastGroup = "";
+  for (const x of allowedRoutes()) {
+    if (x.group !== lastGroup) { nodes.push(h("div", { class: "nav-group" }, x.group)); lastGroup = x.group; }
+    nodes.push(h("a", { href: "#" + x.id, "data-id": x.id }, navIcon(x.id), h("span", null, x.name)));
+  }
+  nav.replaceChildren(...nodes);
   route();
 }
 function route() {
@@ -132,7 +164,6 @@ function route() {
   const r = allowed.find((x) => x.id === id) || allowed[0];
   setNav(r.id);
   const view = $("#view"), cur = $(".page:not(.leaving)", view);
-  // route() is also called after saving to reload the current tab: swap that in place, no animation
   const reload = r === shownRoute && cur && !cur.classList.contains("skeleton");
   const my = ++routeSeq, page = h("div", { class: "page" });
   let skelTimer = 0, skelAt = 0;
@@ -140,13 +171,11 @@ function route() {
   if (!reload) {
     shownRoute = null;
     if (!cur) showSkeleton(true);
-    // keep the old tab for a moment so fast responses don't show a skeleton at all
     else skelTimer = setTimeout(() => { if (my === routeSeq) showSkeleton(); }, 120);
   }
   r.render(page).catch((e) => page.replaceChildren(h("p", { class: "err" }, e.message))).then(async () => {
     clearTimeout(skelTimer);
-    // once a skeleton is up, keep it for at least 300 ms so it doesn't blink
-    const wait = skelAt ? 300 - (performance.now() - skelAt) : 0;
+    const wait = skelAt ? 280 - (performance.now() - skelAt) : 0;
     if (wait > 0) await new Promise((res) => setTimeout(res, wait));
     if (my !== routeSeq) return;
     shownRoute = r;
@@ -161,20 +190,10 @@ function setNav(id) {
     a.classList.toggle("active", on);
     if (on) { a.setAttribute("aria-current", "page"); active = a; } else a.removeAttribute("aria-current");
   }
-  placePill();
   if (active && nav.scrollWidth > nav.clientWidth) {
     nav.scrollTo({ left: active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2, behavior: reduceMotion.matches ? "auto" : "smooth" });
   }
 }
-function placePill(jump) {
-  const nav = $("#nav"), pill = $(".nav-pill", nav), a = $("a.active", nav);
-  if (!pill || !a) return;
-  if (jump) nav.classList.remove("pill-ready");
-  pill.style.width = a.offsetWidth + "px";
-  pill.style.transform = `translateX(${a.offsetLeft}px)`;
-  if (!nav.classList.contains("pill-ready")) { void pill.offsetWidth; nav.classList.add("pill-ready"); }
-}
-window.addEventListener("resize", () => placePill(true));
 
 // ---------- tab transitions ----------
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -185,12 +204,9 @@ function skeleton() {
     h("div", { class: "card" }, lines([92, 78, 85, 64, 88, 72])),
     h("div", { class: "card" }, lines([80, 66, 74])));
 }
-// Replace the current page with `next`. The old page is pinned in place and fades out while the new one
-// fades in: a skeleton as a whole, real content block by block (header, stat tiles, cards).
 function swapPage(next, instant) {
   const view = $("#view");
   view.querySelectorAll(".page.leaving").forEach((el) => el.remove());
-  // finish our own transitions only; the skeleton shimmer is an infinite CSS animation and finish() would throw
   view.getAnimations({ subtree: true }).forEach((a) => { if (!(a instanceof CSSAnimation)) a.finish(); });
   const old = $(".page", view);
   if (!old || instant) { view.replaceChildren(next); return; }
@@ -200,18 +216,18 @@ function swapPage(next, instant) {
   Object.assign(old.style, { position: "absolute", top: r.top - vr.top + "px", left: r.left - vr.left + "px", width: r.width + "px", pointerEvents: "none" });
   view.append(next);
   const easeOut = "cubic-bezier(.2,.8,.2,1)";
-  old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" });
+  old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 90, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" });
   let total;
   if (reduceMotion.matches || next.classList.contains("skeleton")) {
-    next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 40, easing: easeOut, fill: "backwards" });
-    total = 200;
+    next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, delay: 30, easing: easeOut, fill: "backwards" });
+    total = 190;
   } else {
     const blocks = [...next.children].flatMap((c) => c.matches(".stats, .editor-layout, form") ? [...c.children] : [c]);
-    blocks.forEach((b, i) => b.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }],
-      { duration: 280, delay: 60 + Math.min(i, 8) * 45, easing: easeOut, fill: "backwards" }));
-    total = 60 + Math.min(blocks.length, 9) * 45 + 280;
+    blocks.forEach((b, i) => b.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
+      { duration: 240, delay: 40 + Math.min(i, 7) * 35, easing: easeOut, fill: "backwards" }));
+    total = 40 + Math.min(blocks.length, 8) * 35 + 240;
   }
-  setTimeout(() => { old.remove(); if (!$(".page.leaving", view)) view.style.minHeight = ""; }, total + 50);
+  setTimeout(() => { old.remove(); if (!$(".page.leaving", view)) view.style.minHeight = ""; }, total + 40);
 }
 window.addEventListener("hashchange", () => me ? route() : showAuthPanel());
 $("#login-form").addEventListener("submit", async (e) => {
@@ -223,7 +239,8 @@ $("#login-form").addEventListener("submit", async (e) => {
     e.target.reset(); boot();
   } catch (err) { $("#login-err").textContent = err.message; }
 });
-// ---------- invite registration: invite code → email code → account ----------
+
+// ---------- invite registration ----------
 const rf = $("#reg-form"), rel = (n) => rf.elements[n];
 const normInvite = (s) => String(s || "").replace(/[\s-]/g, "").toUpperCase();
 let regInvite = "", regTimer = 0;
@@ -244,7 +261,7 @@ function openRegister(code) {
 }
 async function verifyInvite() {
   const btn = $("#reg-invite-btn");
-  if (regInvite) { regReset(); rel("invite").select(); return; } // the button reads 「更换」 once a code is accepted
+  if (regInvite) { regReset(); rel("invite").select(); return; }
   const code = rel("invite").value.trim();
   if (!code) { regMsg("#reg-invite-msg", "请先填写邀请码", "bad"); rel("invite").focus(); return; }
   btn.disabled = true;
@@ -301,7 +318,9 @@ rf.addEventListener("submit", async (e) => {
     await boot(); toast("注册成功，欢迎使用 Babel Host");
   } catch (e2) { err.textContent = e2.message; btn.disabled = false; }
 });
-$("#logout").addEventListener("click", async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); showLogin(); });
+const doLogout = async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); showLogin(); };
+$("#logout").addEventListener("click", doLogout);
+$("#logout-m").addEventListener("click", doLogout);
 
 // ---------- views ----------
 async function viewNodes(view) {
@@ -312,29 +331,35 @@ async function viewNodes(view) {
   const srcSel = h("select", { onchange: (e) => { filter.src = e.target.value; draw(); } });
   const stSel = h("select", { onchange: (e) => { filter.st = e.target.value; draw(); } },
     h("option", { value: "" }, "全部状态"), ...Object.entries(STATUS).map(([k, v]) => h("option", { value: k }, v)));
-  const search = h("input", { placeholder: "搜索节点名称", oninput: (e) => { filter.q = e.target.value.trim().toLowerCase(); draw(); } });
-  const meta = h("p", { class: "muted" });
-  const checkBtn = me.is_admin ? h("button", { class: "btn" }, "立即检测") : null;
+  const search = h("input", { placeholder: "搜索节点名称…", oninput: (e) => { filter.q = e.target.value.trim().toLowerCase(); draw(); } });
+  const pill = h("span", { class: "status-pill" });
+  const metaErr = h("span", { class: "err", style: "margin:0" });
+  const checkBtn = me.is_admin ? h("button", { class: "btn primary" }, "立即检测") : null;
   const orderBtn = me.is_admin ? h("button", { class: "btn", onclick: () => orderNodes() }, "调整顺序") : null;
   let data = { nodes: [] };
   if (checkBtn) checkBtn.addEventListener("click", busy(checkBtn, async () => {
     await api("/api/check", { method: "POST" }); toast("已开始检测，稍后自动刷新"); setTimeout(load, 8000);
   }));
   view.replaceChildren(
-    h("div", { class: "head" }, h("div", null, h("h1", null, "节点状态"), meta), h("div", { class: "row" }, orderBtn, checkBtn)),
+    h("div", { class: "head" },
+      h("div", { class: "head-left" },
+        h("div", { class: "head-title-row" }, h("h1", null, "节点状态"), pill),
+        metaErr),
+      h("div", { class: "row" }, orderBtn, checkBtn)),
     statsEl,
-    h("div", { class: "card" },
-      h("div", { class: "row", style: "margin-bottom:12px" }, h("div", { style: "flex:1;min-width:180px" }, search),
-        h("div", { style: "width:160px" }, srcSel), h("div", { style: "width:130px" }, stSel)),
+    h("div", { class: "card card-flush" },
+      h("div", { class: "card-toolbar" },
+        h("div", { style: "flex:1;min-width:190px;max-width:340px" }, search),
+        h("div", { style: "width:160px" }, srcSel),
+        h("div", { style: "width:130px" }, stSel)),
       h("div", { class: "table-wrap" }, h("table", null,
         h("thead", null, headRow),
         body))));
-  // one delay column per checker, in configured order (main first)
   const checkerNames = () => (data.checkers && data.checkers.length > 1 ? data.checkers : ["延迟"]);
   function drawHead() {
     headRow.replaceChildren(h("th", null, "状态"), h("th", null, "节点"), h("th", { class: "hide-sm" }, "来源"),
       h("th", { class: "hide-sm" }, "协议"), ...checkerNames().map((c) => h("th", { class: "num" }, c)),
-      h("th", { class: "hide-sm" }, "最近 30 次"), h("th", { class: "hide-sm" }, "状态持续"));
+      h("th", { class: "hide-sm" }, "最近 30 次"), h("th", { class: "num hide-sm" }, "持续"));
   }
   const latCell = (ms) => h("td", { class: "num " + latClass(ms) }, ms ? [String(ms), h("span", { class: "unit" }, " ms")] : "—");
   function draw() {
@@ -347,14 +372,18 @@ async function viewNodes(view) {
             : h("span", null, "管理员还没有给你分配节点。你可以在", h("a", { href: "#mysources" }, "「我的节点」"), "添加自己的订阅或节点链接。"))));
       return;
     }
+    if (!ns.length) {
+      body.replaceChildren(h("tr", null, h("td", { colspan: 6 + checkerNames().length, class: "empty" }, "没有符合筛选条件的节点")));
+      return;
+    }
     body.replaceChildren(...ns.map((n) => h("tr", null,
       h("td", { class: `s-${n.status}`, style: "white-space:nowrap" }, h("span", { class: "dot" }), STATUS[n.status] || n.status),
       h("td", null, h("div", { class: "name-row" }, h("span", { class: "name" }, n.name),
           me.is_admin ? h("button", { class: "icon-btn", title: "重命名", "aria-label": "重命名", onclick: () => renameNode(n) }, "✎") : null),
         n.renamed ? h("div", { class: "muted", style: "font-size:12px" }, "原名：", n.orig) : null,
-        n.server ? h("div", { class: "muted addr", style: "font-size:12px" }, n.server) : null),
+        n.server ? h("div", { class: "muted addr", style: "font-size:11.5px" }, n.server) : null),
       h("td", { class: "hide-sm" }, h("span", { class: "tag" }, n.source)),
-      h("td", { class: "hide-sm" }, n.type),
+      h("td", { class: "hide-sm" }, h("span", { class: "proto-tag" }, n.type)),
       ...(checkerNames().length > 1 ? n.latencies.map(latCell) : [latCell(n.latency)]),
       h("td", { class: "hide-sm" }, spark(n.history)),
       h("td", { class: "num muted hide-sm", title: fmtTime(n.last_change) }, n.last_change ? ago(n.last_change).replace("前", "") : "—"))));
@@ -365,9 +394,9 @@ async function viewNodes(view) {
     let dragIdx = null;
     const move = (from, to) => {
       if (to < 0 || to >= items.length || from === to) return;
-      const [it] = items.splice(from, 1); items.splice(to, 0, it); draw();
+      const [it] = items.splice(from, 1); items.splice(to, 0, it); drawSort();
     };
-    function draw() {
+    function drawSort() {
       list.replaceChildren(...items.map((it, i) => {
         const li = h("li", { class: "sort-item", draggable: "true" },
           h("span", { class: "grip", "aria-hidden": "true" }, "⠿"),
@@ -384,7 +413,7 @@ async function viewNodes(view) {
         return li;
       }));
     }
-    draw();
+    drawSort();
     const reset = h("button", { class: "btn ghost sm", type: "button" }, "恢复默认顺序");
     reset.addEventListener("click", busy(reset, async () => {
       if (!confirm("恢复为按节点来源排列的默认顺序？")) return;
@@ -412,34 +441,38 @@ async function viewNodes(view) {
   async function load() {
     data = await api("/api/nodes");
     const ns = data.nodes, up = ns.filter((n) => n.status === "up");
+    const bad = ns.filter((n) => n.status === "down" || n.status === "warn");
     const avg = up.length ? Math.round(up.reduce((a, n) => a + (n.latency || 0), 0) / up.length) : 0;
+    const pct = ns.length ? Math.round((up.length / ns.length) * 100) : 0;
     statsEl.replaceChildren(
-      h("div", { class: "stat" }, h("div", { class: "k" }, "节点总数"), h("div", { class: "v" }, ns.length)),
-      h("div", { class: "stat" }, h("div", { class: "k" }, "在线"), h("div", { class: "v ok" }, up.length)),
-      h("div", { class: "stat" }, h("div", { class: "k" }, "离线 / 不稳定"), h("div", { class: "v bad" }, ns.filter((n) => n.status === "down" || n.status === "warn").length)),
-      h("div", { class: "stat" }, h("div", { class: "k" }, "平均延迟"), h("div", { class: "v" }, avg ? `${avg} ms` : "—")));
+      h("div", { class: "stat" }, h("div", { class: "k" }, "节点总数"), h("div", { class: "v" }, ns.length),
+        h("div", { class: "sub" }, `${new Set(ns.map((n) => n.source)).size} 个活跃来源`)),
+      h("div", { class: "stat" }, h("div", { class: "k" }, "在线"), h("div", { class: "v ok" }, up.length),
+        h("div", { class: "sub" }, ns.length ? `可用率 ${pct}%` : "暂无节点")),
+      h("div", { class: "stat" }, h("div", { class: "k" }, "离线 / 不稳定"), h("div", { class: "v " + (bad.length ? "bad" : "") }, bad.length),
+        h("div", { class: "sub" }, bad.length ? "建议检查来源或告警日志" : "全部正常")),
+      h("div", { class: "stat" }, h("div", { class: "k" }, "平均延迟"), h("div", { class: "v" }, avg ? `${avg} ms` : "—"),
+        h("div", { class: "sub" }, `以 ${data.checker || "服务器"} 为准`)));
     const srcs = [...new Set(ns.map((n) => n.source))];
     const cur = srcSel.value;
     srcSel.replaceChildren(h("option", { value: "" }, "全部来源"), ...srcs.map((s) => h("option", { value: s }, s)));
     srcSel.value = srcs.includes(cur) ? cur : "";
-    meta.textContent = (data.running ? "正在检测… " : "") +
-      `上次检测：${ago(data.last_round)}，每 ${Math.round(data.interval / 60)} 分钟检测一次。` +
-      (checkerNames().length > 1
-        ? `延迟分别是从${data.checkers.join("、")}测到节点的结果，在线状态以${data.checker}为准。`
-        : `延迟是从${data.checker || "服务器"}测到节点的结果。`);
-    if (data.mihomo_error && me.is_admin) meta.append(h("span", { class: "err" }, ` 测速内核错误：${data.mihomo_error}`));
+    const statusText = (data.running ? "正在检测 · " : "") +
+      `上次 ${ago(data.last_round)} · 每 ${Math.round(data.interval / 60)} 分钟` +
+      (checkerNames().length > 1 ? ` · 测速点：${data.checkers.join(" / ")}` : "");
+    pill.replaceChildren(h("span", { class: "dot", style: `background:${data.running ? "var(--accent)" : "var(--ok)"}` }), statusText);
+    metaErr.textContent = (data.mihomo_error && me.is_admin) ? `测速内核错误：${data.mihomo_error}` : "";
     drawHead();
     draw();
   }
   await load();
-  // the page is built off-screen and may be dropped if the user switches tabs first: stop polling once it's gone
   const timer = refreshTimer = setInterval(() => view.isConnected ? load().catch(() => {}) : clearInterval(timer), 30000);
 }
 
 async function viewSub(view) {
   const info = await api("/api/me");
   const urlInput = h("input", { readonly: true, value: info.sub_url, onfocus: (e) => e.target.select() });
-  const reset = h("button", { class: "btn danger" }, "重置链接");
+  const reset = h("button", { class: "btn dark-danger" }, "重置链接");
   reset.addEventListener("click", busy(reset, async () => {
     if (!confirm("重置后旧链接立即失效，所有设备需要重新导入新链接。确定？")) return;
     const r = await api("/api/me/token", { method: "POST" }); urlInput.value = r.sub_url; toast("已重置");
@@ -478,28 +511,32 @@ async function viewSub(view) {
   }
   await loadDevices();
   view.replaceChildren(
-    h("div", { class: "head" }, h("div", null, h("h1", null, "我的订阅"),
-      h("p", { class: "muted" }, "所有节点和你的分流规则都在这一条链接里，在每台设备上导入一次即可。")),
+    h("div", { class: "head" },
+      h("div", { class: "head-left" }, h("h1", null, "我的订阅"),
+        h("p", { class: "muted" }, "所有节点和你的分流规则都在这一条链接里，在每台设备上导入一次即可。")),
       h("a", { class: "btn", href: "#download" }, "下载客户端")),
-    h("div", { class: "card" }, h("h2", null, "订阅链接"),
-      h("div", { class: "sub-url" }, urlInput, h("button", { class: "btn primary", onclick: () => copy(urlInput.value) }, "复制"), reset),
-      h("p", { class: "hint" }, "这个链接等同于你的账号凭证，不要分享给别人。上次被客户端拉取：", ago(info.last_sub_at))),
+    h("div", { class: "sub-hero" },
+      h("div", { class: "sub-hero-head" },
+        h("h2", null, h("span", { class: "sub-badge" }, "SUB"), "你的订阅链接"),
+        h("span", { class: "hint", style: "margin:0" }, "上次拉取：", ago(info.last_sub_at))),
+      h("div", { class: "sub-url" }, urlInput, h("button", { class: "btn cobalt", onclick: () => copy(urlInput.value) }, "复制链接"), reset),
+      h("p", { class: "hint" }, "这个链接等同于你的账号凭证，请勿分享给他人。")),
     h("div", { class: "card" }, h("h2", null, "怎么用"),
-      h("ol", { style: "margin:0;padding-left:20px" },
+      h("ol", { style: "margin:0;padding-left:20px;display:grid;gap:6px" },
         h("li", null, "FlClash / Clash Verge / Mihomo Party：在「配置」或「订阅」里添加，粘贴上面的链接。"),
         h("li", null, "在「分流规则」页面修改规则并保存后，客户端更新一次订阅即可生效（默认 12 小时自动更新）。"),
         h("li", null, "规则集文件由客户端自动下载，不需要在每台设备上单独设置。"),
-        h("li", null, "也可以用 Babel Host 客户端：登录账号后自动导入并保持同步，不用复制链接。", h("a", { href: "#download" }, "下载客户端")))),
-    h("div", { class: "card" }, h("h2", null, "我的设备"),
-      h("p", { class: "hint", style: "margin:0 0 10px" }, "登录过 Babel Host 客户端的设备。下线后该设备需要重新登录；修改密码会让所有设备下线。"),
+        h("li", null, "也可以用 Babel Host 客户端：登录账号后自动导入并保持同步，不用复制链接。", " ", h("a", { href: "#download" }, "下载客户端")))),
+    h("div", { class: "card card-flush" },
+      h("div", { style: "padding:16px 20px 12px" }, h("h2", { style: "margin:0 0 4px" }, "我的设备"),
+        h("p", { class: "hint", style: "margin:0" }, "登录过 Babel Host 客户端的设备。下线后该设备需要重新登录；修改密码会让所有设备下线。")),
       h("div", { class: "table-wrap" }, h("table", null,
         h("thead", null, h("tr", null, h("th", null, "设备"), h("th", null, "系统"), h("th", null, "最近同步"), h("th", null, "操作"))),
         devBody))),
     h("div", { class: "card" }, h("h2", null, "修改登录密码"), pwForm));
 }
 
-// ---------- 下载客户端：和首页一样按 /api/client/version 的 manifest 出按钮 ----------
-// files 的键形如 android-arm64、windows-setup、macos-amd64：前缀决定放进哪张卡片，后缀决定按钮文字
+// ---------- 下载客户端 ----------
 const DL_OS = [
   { os: "android", name: "Android", prefixes: ["android"], req: "Android 7.0 及以上 · 64 位",
     tip: "安装时如果提示「未知来源」，在弹出的设置里允许浏览器安装应用即可。" },
@@ -512,7 +549,6 @@ const DL_OS = [
 const DL_LABEL = { arm64: "ARM64", "arm64-v8a": "ARM64", amd64: "64 位", x64: "64 位", x86_64: "x86_64",
   universal: "通用版", setup: "安装版", portable: "便携版", zip: "压缩包" };
 const DL_MAC = { arm64: "Apple 芯片", amd64: "Intel", x64: "Intel", x86_64: "Intel" };
-// the most likely pick comes first and gets the primary button: Apple chips before Intel, installer before zip
 const DL_PREFER = ["arm64", "arm64-v8a", "setup", "universal", "amd64", "x64", "x86_64", "portable", "zip"];
 const dlRank = (k) => { const i = DL_PREFER.indexOf(k.slice(k.indexOf("-") + 1)); return i < 0 ? DL_PREFER.length : i; };
 
@@ -536,19 +572,33 @@ async function viewDownload(view) {
       o.cmd ? h("div", { class: "dl-cmd" }, h("code", null, o.cmd), h("button", { class: "btn sm", onclick: () => copy(o.cmd) }, "复制")) : null);
   });
   view.replaceChildren(
-    h("div", { class: "head" }, h("div", null, h("h1", null, "下载客户端"),
+    h("div", { class: "head" }, h("div", { class: "head-left" },
+      h("div", { class: "head-title-row" }, h("h1", null, "下载客户端"),
+        v && v.version ? h("span", { class: "status-pill" }, `v${v.version}`) : null),
       h("p", { class: "muted" }, v && v.version
-        ? `最新版本 v${v.version}。用账号密码登录后自动导入订阅并保持同步，网页上改的规则客户端会自己跟上。`
+        ? "用账号密码登录后自动导入订阅并保持同步，网页上改的规则客户端会自己跟上。"
         : "客户端即将推出。"))),
-    v && v.notes ? h("div", { class: "card" }, h("h2", null, "更新内容"), h("p", { style: "margin:0" }, v.notes)) : null,
+    v && v.notes ? h("div", { class: "card" }, h("h2", null, "更新内容"), h("p", { style: "margin:0;white-space:pre-line" }, v.notes)) : null,
     h("div", { class: "dl-grid" }, ...cards));
 }
 
 async function viewRules(view) {
   const data = await api("/api/me/override");
-  const ta = h("textarea", { class: "code", spellcheck: "false", value: data.override });
+  const ta = h("textarea", { class: "code-dark", spellcheck: "false", value: data.override });
+  const gutter = h("div", { class: "code-gutter", "aria-hidden": "true" });
+  const lineCountEl = h("span");
+  function syncLines() {
+    const n = Math.max(1, ta.value.split("\n").length);
+    lineCountEl.textContent = `UTF-8 · ${n} 行`;
+    gutter.textContent = Array.from({ length: n }, (_, i) => i + 1).join("\n");
+    gutter.style.height = ta.offsetHeight ? ta.offsetHeight + "px" : "";
+    gutter.scrollTop = ta.scrollTop;
+  }
+  ta.addEventListener("input", syncLines);
+  ta.addEventListener("scroll", () => { gutter.scrollTop = ta.scrollTop; });
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => { gutter.style.height = ta.offsetHeight + "px"; }).observe(ta);
   ta.addEventListener("keydown", (e) => {
-    if (e.key === "Tab") { e.preventDefault(); ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end"); }
+    if (e.key === "Tab") { e.preventDefault(); ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end"); syncLines(); }
     if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); save.click(); }
   });
   const out = h("div");
@@ -556,13 +606,13 @@ async function viewRules(view) {
     const kids = [];
     if (r.error) kids.push(h("div", { class: "warns" }, r.error));
     else if (r.warnings && r.warnings.length) kids.push(h("ul", { class: "warns" }, r.warnings.map((w) => h("li", null, w))));
-    else kids.push(h("div", { class: "ok-box" }, "检查通过，没有发现问题。"));
-    if (r.preview) kids.push(h("details", null, h("summary", { style: "cursor:pointer;margin-top:12px" }, "查看最终生成的配置"), h("pre", { class: "preview" }, r.preview)));
+    else kids.push(h("div", { class: "ok-box" }, "✓ 检查通过，没有发现问题。"));
+    if (r.preview) kids.push(h("details", null, h("summary", { style: "cursor:pointer;margin-top:12px;font-size:13px;color:var(--muted)" }, "查看最终生成的完整配置"), h("pre", { class: "preview" }, r.preview)));
     out.replaceChildren(...kids);
   }
   const check = h("button", { class: "btn" }, "检查并预览");
   check.addEventListener("click", busy(check, async () => showResult(await api("/api/me/override/check", { method: "POST", body: { override: ta.value } }))));
-  const save = h("button", { class: "btn primary" }, "保存");
+  const save = h("button", { class: "btn primary" }, "保存配置");
   save.addEventListener("click", busy(save, async () => {
     const r = await api("/api/me/override", { method: "PUT", body: { override: ta.value } });
     showResult({ warnings: r.warnings }); toast("已保存，客户端更新订阅后生效");
@@ -571,18 +621,26 @@ async function viewRules(view) {
   reset.addEventListener("click", busy(reset, async () => {
     if (!confirm("用默认规则替换编辑器里的内容？（点保存后才生效）")) return;
     ta.value = (await api("/api/override/default")).override;
+    syncLines();
   }));
-  const insert = (text) => { ta.focus(); ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, "end"); };
+  const insert = (text) => { ta.focus(); ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, "end"); syncLines(); };
+  const snippets = [
+    ["DOMAIN-SUFFIX", "域名及子域名", "  - DOMAIN-SUFFIX,example.com,DIRECT\n"],
+    ["DOMAIN-KEYWORD", "包含关键字", "  - DOMAIN-KEYWORD,google,节点选择\n"],
+    ["IP-CIDR", "IP 网段分流", "  - IP-CIDR,1.2.3.0/24,DIRECT,no-resolve\n"],
+    ["RULE-SET", "引用规则集", "  - RULE-SET,名称,节点选择\n"],
+    ["PROCESS-NAME", "按程序（电脑端）", "  - PROCESS-NAME,WeChat,DIRECT\n"],
+  ];
   const help = h("div", { class: "card help" },
-    h("h3", null, "可用的代理组（点击插入）"),
-    h("div", { class: "chips" }, data.groups.map((g) => h("button", { class: "chip", onclick: () => insert(g) }, g)), ["DIRECT", "REJECT"].map((g) => h("button", { class: "chip", onclick: () => insert(g) }, g))),
-    h("h3", null, "常用写法"),
-    h("ul", null,
-      h("li", null, h("code", null, "DOMAIN-SUFFIX,example.com,DIRECT"), " 域名及子域名"),
-      h("li", null, h("code", null, "DOMAIN-KEYWORD,google,节点选择"), " 包含关键字"),
-      h("li", null, h("code", null, "IP-CIDR,1.2.3.0/24,DIRECT,no-resolve")),
-      h("li", null, h("code", null, "RULE-SET,名称,节点选择"), " 引用规则集"),
-      h("li", null, h("code", null, "PROCESS-NAME,WeChat,DIRECT"), " 按程序（电脑端）")),
+    h("h3", null, "可用代理组（点击插入）"),
+    h("div", { class: "chips" },
+      data.groups.map((g) => h("button", { type: "button", class: "chip", onclick: () => insert(g) }, g)),
+      ["DIRECT", "REJECT"].map((g) => h("button", { type: "button", class: "chip", onclick: () => insert(g) }, g))),
+    h("h3", null, "规则语法片段（点击插入）"),
+    h("div", { class: "snippet-list" }, snippets.map(([k, desc, tpl]) =>
+      h("button", { type: "button", class: "snippet-btn", onclick: () => insert(tpl) },
+        h("span", null, h("code", null, k), h("small", null, desc)),
+        h("span", { class: "plus" }, "+")))),
     h("h3", null, "合并方式"),
     h("ul", null,
       h("li", null, h("code", null, "prepend-rules"), " 插到最前，优先级最高"),
@@ -590,12 +648,25 @@ async function viewRules(view) {
       h("li", null, h("code", null, "rule-providers"), " 与默认规则集合并"),
       h("li", null, h("code", null, "append-proxy-groups"), " 新增代理组"),
       h("li", null, h("code", null, "keep-proxy-groups"), " 只保留列出的代理组")),
-    h("p", { class: "hint" }, "规则从上往下匹配，命中第一条就停止。保存后客户端更新订阅即可生效。"));
+    h("p", { class: "hint", style: "margin-top:12px" }, "规则从上往下匹配，命中第一条即停止。支持 Tab 缩进与 ⌘S / Ctrl+S 保存。"));
+  const badgeText = data.is_default ? (data.admin_default ? "管理员默认规则" : "默认规则") : "自定义规则";
   view.replaceChildren(
-    h("div", { class: "head" }, h("div", null, h("h1", null, "分流规则"),
-      h("p", { class: "muted" }, data.is_default ? (data.admin_default ? "你正在使用管理员默认规则（在「系统设置」里统一修改）。" : "你正在使用默认规则。") + "修改并保存后就是你自己的规则，只影响你的订阅。" : "这是你自己的规则，只影响你的订阅。")),
+    h("div", { class: "head" },
+      h("div", { class: "head-left" },
+        h("div", { class: "head-title-row" }, h("h1", null, "分流规则"),
+          h("span", { class: "status-pill" }, h("span", { class: "dot", style: `background:${data.is_default ? "var(--idle)" : "var(--accent)"}` }), badgeText)),
+        h("p", { class: "muted" }, data.is_default
+          ? (data.admin_default ? "当前继承管理员默认规则（可在「系统设置」统一修改）；保存后仅覆盖你自己的订阅。" : "当前使用默认规则，修改并保存后只影响你的订阅。")
+          : "当前为你自己的覆写规则，只影响你的订阅。")),
       h("div", { class: "row" }, reset, check, save)),
-    h("div", { class: "editor-layout" }, h("div", { class: "card", style: "padding:12px" }, ta, out), help));
+    h("div", { class: "editor-layout" },
+      h("div", null,
+        h("div", { class: "code-shell" },
+          h("div", { class: "code-bar" }, h("b", null, "YAML 覆写编辑器"), lineCountEl),
+          h("div", { class: "code-body" }, gutter, ta)),
+        out),
+      help));
+  syncLines();
 }
 
 // one table for both the shared pool (admins) and a user's own sources; `own` switches API and fields
@@ -606,7 +677,6 @@ async function sourcesView(view, own) {
   const nodeByKey = new Map(nodeData.nodes.map((n) => [n.key, n]));
   const chainedIds = new Set(list.filter((s) => s.chain).map((s) => s.id));
   const keyLabel = (k) => nodeByKey.get(k)?.name || k.replace(/^\d+:/, "").replace(/#\d+$/, "");
-  // first hops for a chained source: picked in order, the client tries them top to bottom
   function viaPicker(s) {
     const picked = (s.via || []).slice();
     const candidates = nodeData.nodes.filter((n) => n.source_id !== s.id && !chainedIds.has(n.source_id));
@@ -687,16 +757,16 @@ async function sourcesView(view, own) {
         tags.length ? h("div", { class: "row", style: "margin-top:4px;gap:4px" }, tags) : null),
       h("td", null, s.enabled ? h("span", { class: "s-up" }, h("span", { class: "dot" }), "启用") : h("span", { class: "s-unknown" }, h("span", { class: "dot" }), "停用")),
       h("td", { class: "num" }, s.count),
-      h("td", { class: "hide-sm" }, ago(s.last_fetch), s.last_error ? h("div", { class: "err", style: "font-size:12px" }, s.last_error) : null),
+      h("td", { class: "hide-sm muted" }, ago(s.last_fetch), s.last_error ? h("div", { class: "err", style: "font-size:12px" }, s.last_error) : null),
       h("td", null, h("div", { class: "row" }, refresh, edit, tog, del)));
   });
   view.replaceChildren(
-    h("div", { class: "head" }, h("div", null, h("h1", null, own ? "我的节点" : "节点来源"),
+    h("div", { class: "head" }, h("div", { class: "head-left" }, h("h1", null, own ? "我的节点" : "节点来源"),
       h("p", { class: "muted" }, own
         ? "添加你自己的订阅或节点链接（最多 10 个），只会出现在你的订阅里。管理员分配给你的节点在「节点状态」里查看。"
         : "订阅链接每 6 小时自动更新一次（可在系统设置里修改）。新用户默认没有节点，需要在「用户管理」里分配；标为「仅管理员」的来源不会给普通用户。")), add),
-    h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", null,
-      h("thead", null, h("tr", null, h("th", null, "名称"), h("th", null, "状态"), h("th", null, "节点数"), h("th", { class: "hide-sm" }, "上次更新"), h("th", null, "操作"))),
+    h("div", { class: "card card-flush" }, h("div", { class: "table-wrap" }, h("table", null,
+      h("thead", null, h("tr", null, h("th", null, "名称"), h("th", null, "状态"), h("th", { class: "num" }, "节点数"), h("th", { class: "hide-sm" }, "上次更新"), h("th", null, "操作"))),
       h("tbody", null, rows.length ? rows : h("tr", null, h("td", { colspan: 5, class: "empty" }, own ? "还没有添加节点，点右上角的「添加来源」" : "还没有节点来源")))))));
 }
 function viewSources(view) { return sourcesView(view, false); }
@@ -739,7 +809,6 @@ async function viewUsers(view) {
       const all = h("input", { type: "checkbox", checked: src.whole, disabled: src.admin_only });
       const nodes = src.nodes.map((n) => ({ n, picked: n.granted, box: h("input", { type: "checkbox", checked: n.granted }) }));
       nodes.forEach((x) => x.box.addEventListener("change", () => { x.picked = x.box.checked; }));
-      // a whole source covers every node: show them all ticked, and bring back the single picks if it's unticked
       const sync = () => nodes.forEach((x) => { x.box.disabled = all.checked; x.box.checked = all.checked || x.picked; });
       all.addEventListener("change", sync);
       const head = h("label", { class: "check grant-src" }, all, h("span", { class: "name" }, src.name),
@@ -832,18 +901,19 @@ async function viewUsers(view) {
         x.state === "active" ? h("button", { class: "btn sm", onclick: () => showInvite(x) }, "分享") : null, del)));
   });
   view.replaceChildren(
-    h("div", { class: "head" }, h("div", null, h("h1", null, "用户管理"), h("p", { class: "muted" }, "每个用户有自己的登录账号、分流规则和订阅链接。新用户默认没有节点：用「分配节点」把共享节点分给他们，他们也可以在「我的节点」里添加自己的。仅管理员可用的来源（如住宅 IP）不能分配。")),
+    h("div", { class: "head" }, h("div", { class: "head-left" }, h("h1", null, "用户管理"), h("p", { class: "muted" }, "每个用户有自己的登录账号、分流规则和订阅链接。新用户默认没有节点，用「分配节点」授权，仅管理员来源不可分配。")),
       h("div", { class: "row" }, add, gen)),
-    h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", null,
+    h("div", { class: "card card-flush" }, h("div", { class: "table-wrap" }, h("table", null,
       h("thead", null, h("tr", null, h("th", null, "用户"), h("th", null, "状态"), h("th", { class: "hide-sm" }, "上次拉取订阅"), h("th", null, "操作"))),
       h("tbody", null, rows)))),
-    h("div", { class: "card" },
-      h("div", { class: "card-head" }, h("div", null, h("h2", null, "邀请码"),
-        h("p", { class: "hint" }, "把邀请码或注册链接发给对方：先填邀请码，才能用邮箱收验证码注册。注册出来的都是普通用户。"))),
-      inv.smtp_ready ? null : h("div", { class: "warns", style: "margin:4px 0 12px" }, "还没有配置发信邮箱，对方收不到注册验证码。先到「系统设置 → 邮件发信」填好 SMTP。"),
+    h("div", { class: "card card-flush" },
+      h("div", { style: "padding:16px 20px 12px" },
+        h("h2", { style: "margin:0 0 4px" }, "邀请码"),
+        h("p", { class: "hint", style: "margin:0" }, "把邀请码或注册链接发给对方：先填邀请码，才能用邮箱收验证码注册。注册出来的都是普通用户。"),
+        inv.smtp_ready ? null : h("div", { class: "warns", style: "margin-top:10px" }, "还没有配置发信邮箱，对方收不到注册验证码。先到「系统设置 → 邮件发信」填好 SMTP。")),
       h("div", { class: "table-wrap" }, h("table", null,
-        h("thead", null, h("tr", null, h("th", null, "邀请码"), h("th", { class: "hide-sm" }, "生成人"), h("th", null, "已注册"),
-          h("th", null, "状态"), h("th", { class: "hide-sm" }, "到期"), h("th", null, "操作"))),
+        h("thead", null, h("tr", null, h("th", null, "邀请码"), h("th", { class: "hide-sm" }, "生成人"), h("th", { class: "num" }, "已注册"),
+          h("th", null, "状态"), h("th", { class: "hide-sm num" }, "到期"), h("th", null, "操作"))),
         h("tbody", null, invRows.length ? invRows : h("tr", null, h("td", { colspan: 6, class: "empty" }, "还没有邀请码，点上方的「生成邀请码」")))))));
 }
 
@@ -857,13 +927,13 @@ async function viewSettings(view) {
   const adminTa = h("textarea", { name: "admin_default_override", class: "code", spellcheck: "false", style: "min-height:260px", value: s.admin_default_override, placeholder: "留空则管理员和普通用户使用同一套默认规则" });
   const noticeTa = h("textarea", { name: "client_notice", maxlength: 500, style: "min-height:72px", value: s.client_notice || "", placeholder: "例如：今晚 23:00 维护，约 10 分钟。留空则不显示" });
   const form = h("form", null,
-    h("div", { class: "card" }, h("h2", null, "检测"),
+    h("div", { class: "card" }, h("h2", null, "检测与订阅"),
       h("div", { class: "grid3" },
         h("label", null, "检测间隔（分钟）", h("input", { name: "check_interval_min", type: "number", min: 1, value: Math.round(s.check_interval / 60) })),
         inp("fail_threshold", "连续失败几次判定离线", { type: "number", min: 1 }),
         inp("test_timeout", "单次超时（毫秒）", { type: "number", min: 1000, step: 500 }),
         h("label", null, "订阅自动更新间隔（小时）", h("input", { name: "source_refresh_h", type: "number", min: 1, value: Math.round(s.source_refresh / 3600) }))),
-      h("div", { class: "row", style: "margin-top:12px;gap:20px" }, chk("notify_recovery", "节点恢复时也发邮件"), chk("hide_offline", "订阅中隐藏已离线的节点"))),
+      h("div", { class: "row", style: "margin-top:14px;gap:20px" }, chk("notify_recovery", "节点恢复时也发邮件"), chk("hide_offline", "订阅中隐藏已离线的节点"))),
     h("div", { class: "card" }, h("h2", null, "邮件发信"),
       h("div", { class: "grid3" },
         inp("smtp_host", "SMTP 服务器", { placeholder: "smtp.qq.com" }), inp("smtp_port", "端口", { type: "number" }), h("label", null, "加密方式", sec),
@@ -894,7 +964,7 @@ async function viewSettings(view) {
     try { await api("/api/settings", { method: "PUT", body }); toast("设置已保存"); form.elements.smtp_pass.value = ""; }
     catch (err) { toast(err.message); }
   });
-  view.replaceChildren(h("div", { class: "head" }, h("div", null, h("h1", null, "系统设置"))), form);
+  view.replaceChildren(h("div", { class: "head" }, h("div", { class: "head-left" }, h("h1", null, "系统设置"), h("p", { class: "muted" }, "检测频率、SMTP 发信、客户端公告与默认分流规则。"))), form);
   const tm = $("#test-mail", view);
   tm.addEventListener("click", busy(tm, async () => { await api("/api/settings/test-email", { method: "POST" }); toast("测试邮件已发送，请查收"); }));
 }
@@ -903,9 +973,9 @@ async function viewEvents(view) {
   const list = await api("/api/events");
   const LV = { error: "错误", warn: "警告", info: "信息" };
   view.replaceChildren(
-    h("div", { class: "head" }, h("div", null, h("h1", null, "事件日志"), h("p", { class: "muted" }, "节点上下线、邮件发送、订阅更新失败等记录（保留最近 500 条）。"))),
+    h("div", { class: "head" }, h("div", { class: "head-left" }, h("h1", null, "事件日志"), h("p", { class: "muted" }, "节点上下线、邮件发送、订阅更新失败等记录（保留最近 500 条）。"))),
     h("div", { class: "card" }, list.length ? list.map((e) => h("div", { class: "ev" },
-      h("span", { class: "muted num" }, fmtTime(e.ts)), h("span", { class: "lv-" + e.level }, LV[e.level] || e.level), h("span", null, e.message)))
+      h("span", { class: "muted", style: "font-family:var(--mono);font-size:12.5px" }, fmtTime(e.ts)), h("span", { class: "lv-" + e.level }, LV[e.level] || e.level), h("span", null, e.message)))
       : h("div", { class: "empty" }, "暂无事件")));
 }
 
