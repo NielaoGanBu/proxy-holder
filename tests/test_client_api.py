@@ -139,8 +139,12 @@ def test_logout_revokes(client):
 
 def test_profile_fields(client):
     uid = add_user()
-    for i in range(3):
-        db.x("insert into node_status(key,source_id,name) values(?,?,?)", (f"1:n{i}", 1, f"n{i}"))
+    db.x("delete from sources")
+    links = "\n".join(f"anytls://pw@203.0.113.{i}:443#n{i}" for i in range(3))
+    sid = db.x("insert into sources(name,kind,content,proxies,created_at) values('s','links',?,?,0)",
+               (links, json.dumps([{"name": f"n{i}", "type": "anytls", "server": f"203.0.113.{i}", "port": 443}
+                                   for i in range(3)])))
+    db.x("insert into node_grants(user_id,source_id,node_key) values(?,?,'')", (uid, sid))
     db.set_setting("client_notice", "今晚维护")
     token = client_login(client).json()["token"]
     db.x("update client_devices set last_seen_at=1")
@@ -323,7 +327,7 @@ def test_delay_needs_a_device_token(client, delay_calls):
 
 
 def test_delay_returns_what_the_checkers_measured(client, delay_calls):
-    add_user()
+    add_user(is_admin=1)
     token = client_login(client).json()["token"]
     r = client.post("/api/client/delay", json={"names": ["HK 01", "DIRECT", "HK 01"]}, headers=bearer(token))
     assert r.status_code == 200
@@ -332,7 +336,7 @@ def test_delay_returns_what_the_checkers_measured(client, delay_calls):
 
 
 def test_delay_rejects_a_bad_name_list(client, delay_calls):
-    add_user()
+    add_user(is_admin=1)
     token = client_login(client).json()["token"]
     too_many = [f"n{i}" for i in range(main.CLIENT_DELAY_MAX_NAMES + 1)]
     for body in ({"names": "HK 01"}, {"names": too_many}, {}):
@@ -341,7 +345,7 @@ def test_delay_rejects_a_bad_name_list(client, delay_calls):
 
 
 def test_delay_reuses_a_fresh_result_that_covers_the_names(client, delay_calls):
-    add_user()
+    add_user(is_admin=1)
     token = client_login(client).json()["token"]
     client.post("/api/client/delay", json={"names": ["a", "b"]}, headers=bearer(token))
     r = client.post("/api/client/delay", json={"names": ["b"]}, headers=bearer(token))

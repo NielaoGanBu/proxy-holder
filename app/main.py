@@ -397,9 +397,8 @@ async def client_login(request: Request, body: dict):
 async def client_profile(request: Request, ud=Depends(client_device)):
     u, d = ud
     db.x("update client_devices set last_seen_at=? where id=?", (int(time.time()), d["id"]))
-    stats = db.one("select count(*) n from node_status")
     return {"username": u["username"], "sub_url": f"{base_url(request)}/s/{u['token']}",
-            "update_interval_hours": 12, "node_count": stats["n"],
+            "update_interval_hours": 12, "node_count": len(engine.nodes_for(u)),
             "notice": db.get_setting("client_notice", "") or ""}
 
 
@@ -419,6 +418,13 @@ async def client_delay(body: dict, ud=Depends(client_device)):
     if not isinstance(names, list) or len(names) > CLIENT_DELAY_MAX_NAMES:
         raise HTTPException(400, f"names 必须是不超过 {CLIENT_DELAY_MAX_NAMES} 项的列表")
     names = list(dict.fromkeys(_clip(n, 200) for n in names if isinstance(n, str) and n.strip()))
+    u = ud[0]
+    if not u["is_admin"]:
+        # only the shared nodes granted to this account: never test (or reveal) the others, and a node of
+        # the user's own that happens to share a name with one of them is left for the app to test itself
+        ok = engine.granted_filter(u["id"])
+        mine = {p["name"] for k, sid, p in engine.current_nodes() if ok(k, sid)}
+        names = [n for n in names if n in mine]
     async with _client_delay_lock:
         cache = _client_delay
         if time.time() - cache["at"] > CLIENT_DELAY_FRESH or not set(names) <= cache["tested"]:
@@ -635,9 +641,9 @@ async def agent_config(request: Request, port: int = 7890, ud=Depends(agent_serv
     if not 1024 <= port <= 65535:
         raise HTTPException(400, "端口要在 1024 到 65535 之间")
     try:
-        cfg = build_for(effective_override(u))
+        cfg = build_for(effective_override(u), u)
     except subgen.OverrideError:
-        cfg = build_for(subgen.DEFAULT_OVERRIDE)
+        cfg = build_for(subgen.DEFAULT_OVERRIDE, u)
     cfg = server_config(cfg, port, base_url(request))
     groups = [g.get("name") for g in cfg.get("proxy-groups") or [] if isinstance(g, dict) and g.get("name")]
     now = int(time.time())
@@ -734,6 +740,9 @@ async def nodes(u=Depends(current_user)):
     order = {k: i for i, (k, _, _) in enumerate(engine.current_nodes())}
     rows = sorted(db.q("select * from node_status order by source_id, rowid"),
                   key=lambda r: order.get(r["key"], len(order)))
+    if not u["is_admin"]:  # ordinary accounts only see the shared nodes granted to them
+        ok = engine.granted_filter(u["id"])
+        rows = [r for r in rows if ok(r["key"], r["source_id"])]
     renamed = {r["key"] for r in db.q("select key from node_names")}
     labels = [ck["label"] for ck in engine.CHECKERS]
     out = []
@@ -748,7 +757,9 @@ async def nodes(u=Depends(current_user)):
                     "last_check": r["last_check"], "last_change": r["last_change"],
                     "history": db.loads(r["history"], [])[-30:],
                     **({"server": r["server"]} if u["is_admin"] else {})})
-    return {"nodes": out, "last_round": engine.state["last_round"], "running": engine.state["running"],
+    own = db.one("select count(*) n from sources where owner_id=? and enabled=1", (u["id"],))["n"]
+    return {"nodes": out, "own_sources": own,
+            "last_round": engine.state["last_round"], "running": engine.state["running"],
             "interval": db.get_int("check_interval", 300), "mihomo_error": engine.state["mihomo_error"],
             "checker": engine.state["checker"], "checkers": labels}
 
@@ -796,8 +807,10 @@ async def rename_node(body: dict, u=Depends(admin_user)):
 
 # ---------- overrides & subscription ----------
 
-def _groups_for_help():
-    rows = db.q("select name, chain from sources where enabled=1 order by id")
+def _groups_for_help(u):
+    nodes = engine.nodes_for(u)
+    used = {sid for _, sid, _ in nodes}
+    rows = [r for r in db.q("select id, name, chain from sources where enabled=1 order by id") if r["id"] in used]
     transit = [subgen.TRANSIT_GROUP] if any(r["chain"] for r in rows) else []
     return [subgen.MAIN_GROUP, subgen.AUTO_GROUP, subgen.FALLBACK_GROUP] + transit + [r["name"] for r in rows]
 
@@ -817,16 +830,19 @@ def effective_override(u):
     return u["override"] or default_override_for(u)
 
 
-def build_for(override_text, hide_offline=None):
+def build_for(override_text, u=None, hide_offline=None):
+    """The subscription config for account `u`; without `u`, for the whole shared pool (admin tooling)."""
     ov = subgen.parse_override(override_text)
-    nodes = engine.current_nodes()
+    nodes = engine.nodes_for(u) if u is not None else engine.current_nodes()
     if hide_offline is None:
         hide_offline = db.get_setting("hide_offline") == "1"
     if hide_offline:
         down = {r["key"] for r in db.q("select key from node_status where status='down'")}
         kept = [n for n in nodes if n[0] not in down]
         nodes = kept or nodes
-    sources = {s["id"]: s for s in db.q("select id,name,chain,exclusive from sources where enabled=1 order by id")}
+    used = {sid for _, sid, _ in nodes}
+    sources = {s["id"]: s for s in db.q("select id,name,chain,exclusive from sources where enabled=1 order by id")
+               if s["id"] in used}
     cfg = subgen.base_config([(sid, p) for _, sid, p in nodes], sources)
     cfg = subgen.apply_override(cfg, ov)
     return cfg
@@ -834,7 +850,7 @@ def build_for(override_text, hide_offline=None):
 
 @app.get("/api/me/override")
 async def get_override(u=Depends(current_user)):
-    return {"override": effective_override(u), "groups": _groups_for_help(), "is_default": not u["override"],
+    return {"override": effective_override(u), "groups": _groups_for_help(u), "is_default": not u["override"],
             "admin_default": bool(u["is_admin"] and db.get_setting("admin_default_override"))}
 
 
@@ -846,7 +862,7 @@ async def default_override(u=Depends(current_user)):
 @app.post("/api/me/override/check")
 async def check_override(body: dict, u=Depends(current_user)):
     try:
-        cfg = build_for(str(body.get("override", "")))
+        cfg = build_for(str(body.get("override", "")), u)
     except subgen.OverrideError as e:
         return {"ok": False, "error": str(e), "warnings": []}
     return {"ok": True, "warnings": subgen.validate(cfg), "preview": subgen.dump(cfg)}
@@ -858,7 +874,7 @@ async def save_override(body: dict, u=Depends(current_user)):
     if len(text) > 200_000:
         raise HTTPException(400, "内容过长")
     try:
-        cfg = build_for(text)
+        cfg = build_for(text, u)
     except subgen.OverrideError as e:
         raise HTTPException(400, str(e))
     db.x("update users set override=? where id=?", (text, u["id"]))
@@ -872,35 +888,37 @@ async def subscription(token: str):
         raise HTTPException(404, "Not Found")
     text = effective_override(u)
     try:
-        cfg = build_for(text)
+        cfg = build_for(text, u)
     except subgen.OverrideError:
-        cfg = build_for(subgen.DEFAULT_OVERRIDE)
+        cfg = build_for(subgen.DEFAULT_OVERRIDE, u)
     db.x("update users set last_sub_at=? where id=?", (int(time.time()), u["id"]))
-    stats = db.one("select count(*) n from node_status")
     return PlainTextResponse(subgen.dump(cfg), media_type="text/yaml; charset=utf-8", headers={
         "Content-Disposition": "attachment; filename*=UTF-8''Babel%20Host",
         "Profile-Title": "Babel Host",
         "Profile-Update-Interval": "12",
         "Cache-Control": "no-store",
-        "X-Node-Count": str(stats["n"]),
+        "X-Node-Count": str(len(engine.nodes_for(u))),
     })
 
 
-# ---------- admin: sources ----------
+# ---------- sources ----------
+
+USER_MAX_SOURCES = 10
+
 
 def _source_out(s):
     return {"id": s["id"], "name": s["name"], "kind": s["kind"], "url": s["url"], "content": s["content"],
             "exclude": s["exclude"], "enabled": s["enabled"], "chain": s["chain"], "exclusive": s["exclusive"],
-            "count": len(db.loads(s["proxies"], [])),
+            "admin_only": s["admin_only"], "count": len(db.loads(s["proxies"], [])),
             "last_fetch": s["last_fetch"], "last_error": s["last_error"]}
 
 
-def _source_fields(body, partial=False):
+def _source_fields(body, partial=False, flags=("enabled", "chain", "exclusive", "admin_only")):
     f = {}
     if "name" in body or not partial:
         name = str(body.get("name", "")).strip()
-        if not name or len(name) > 40:
-            raise HTTPException(400, "名称不能为空，且不超过 40 个字")
+        if not name or len(name) > 40 or any(ord(c) < 32 for c in name):
+            raise HTTPException(400, "名称不能为空，不超过 40 个字，且不能包含控制字符")
         f["name"] = name
     if "kind" in body or not partial:
         if body.get("kind") not in ("sub", "links"):
@@ -909,12 +927,14 @@ def _source_fields(body, partial=False):
     for k in ("url", "content", "exclude"):
         if k in body:
             f[k] = str(body[k] or "").strip()
+    if len(f.get("url", "")) > 2000 or len(f.get("content", "")) > 200_000:
+        raise HTTPException(400, "内容过长")
     if "exclude" in f and f["exclude"]:
         try:
             re.compile(f["exclude"])
         except re.error as e:
             raise HTTPException(400, f"排除规则不是合法的正则表达式：{e}")
-    for k in ("enabled", "chain", "exclusive"):
+    for k in flags:
         if k in body:
             f[k] = 1 if body[k] else 0
     if f.get("kind") == "sub" and not re.match(r"^https?://", f.get("url", "")):
@@ -922,18 +942,26 @@ def _source_fields(body, partial=False):
     return f
 
 
+def _shared_source(sid):
+    src = db.one("select * from sources where id=? and owner_id=0", (sid,))
+    if not src:
+        raise HTTPException(404, "不存在")
+    return src
+
+
 @app.get("/api/sources")
 async def list_sources(u=Depends(admin_user)):
-    return [_source_out(s) for s in db.q("select * from sources order by id")]
+    return [_source_out(s) for s in db.q("select * from sources where owner_id=0 order by id")]
 
 
 @app.post("/api/sources")
 async def add_source(body: dict, u=Depends(admin_user)):
     f = _source_fields(body)
-    sid = db.x("insert into sources(name,kind,url,content,exclude,enabled,chain,exclusive,created_at) "
-               "values(?,?,?,?,?,?,?,?,?)",
+    sid = db.x("insert into sources(name,kind,url,content,exclude,enabled,chain,exclusive,admin_only,created_at) "
+               "values(?,?,?,?,?,?,?,?,?,?)",
                (f["name"], f["kind"], f.get("url", ""), f.get("content", ""), f.get("exclude", ""),
-                f.get("enabled", 1), f.get("chain", 0), f.get("exclusive", 0), int(time.time())))
+                f.get("enabled", 1), f.get("chain", 0), f.get("exclusive", 0), f.get("admin_only", 0),
+                int(time.time())))
     src = db.one("select * from sources where id=?", (sid,))
     count, err = await engine.fetch_source(src)
     await engine.sync_mihomo()
@@ -943,11 +971,12 @@ async def add_source(body: dict, u=Depends(admin_user)):
 
 @app.put("/api/sources/{sid}")
 async def edit_source(sid: int, body: dict, u=Depends(admin_user)):
-    if not db.one("select id from sources where id=?", (sid,)):
-        raise HTTPException(404, "不存在")
+    _shared_source(sid)
     f = _source_fields(body, partial=True)
     if f:
         db.x(f"update sources set {', '.join(k + '=?' for k in f)} where id=?", (*f.values(), sid))
+    if f.get("admin_only"):  # grants of an admin-only source are ignored anyway; drop them so none come back
+        db.x("delete from node_grants where source_id=?", (sid,))
     src = db.one("select * from sources where id=?", (sid,))
     if src["enabled"] and any(k in f for k in ("url", "content", "kind", "enabled")):
         await engine.fetch_source(src)
@@ -958,9 +987,7 @@ async def edit_source(sid: int, body: dict, u=Depends(admin_user)):
 
 @app.post("/api/sources/{sid}/refresh")
 async def refresh_source(sid: int, u=Depends(admin_user)):
-    src = db.one("select * from sources where id=?", (sid,))
-    if not src:
-        raise HTTPException(404, "不存在")
+    src = _shared_source(sid)
     count, err = await engine.fetch_source(src)
     await engine.sync_mihomo()
     engine.wake()
@@ -969,9 +996,128 @@ async def refresh_source(sid: int, u=Depends(admin_user)):
 
 @app.delete("/api/sources/{sid}")
 async def delete_source(sid: int, u=Depends(admin_user)):
+    _shared_source(sid)
     db.x("delete from sources where id=?", (sid,))
+    db.x("delete from node_grants where source_id=?", (sid,))
     await engine.sync_mihomo()
     return {"ok": True}
+
+
+# ---------- a user's own sources ----------
+# Only in that user's subscription. The checkers never test them, so nothing a user adds is dialled
+# from the servers; subscription URLs are fetched with engine.fetch_user_url (public addresses only).
+
+USER_FLAGS = ("enabled", "exclusive")
+
+
+def _own_source_out(s):
+    return {k: v for k, v in _source_out(s).items() if k not in ("chain", "admin_only")}
+
+
+def _own_source(sid, u):
+    src = db.one("select * from sources where id=? and owner_id=?", (sid, u["id"]))
+    if not src:
+        raise HTTPException(404, "不存在")
+    return src
+
+
+@app.get("/api/me/sources")
+async def my_sources(u=Depends(current_user)):
+    return [_own_source_out(s) for s in db.q("select * from sources where owner_id=? order by id", (u["id"],))]
+
+
+@app.post("/api/me/sources")
+async def add_my_source(body: dict, u=Depends(current_user)):
+    if u["is_admin"]:
+        raise HTTPException(400, "管理员请在「节点来源」里添加")
+    if db.one("select count(*) n from sources where owner_id=?", (u["id"],))["n"] >= USER_MAX_SOURCES:
+        raise HTTPException(400, f"最多添加 {USER_MAX_SOURCES} 个来源")
+    f = _source_fields(body, flags=USER_FLAGS)
+    sid = db.x("insert into sources(name,kind,url,content,exclude,enabled,exclusive,owner_id,created_at) "
+               "values(?,?,?,?,?,?,?,?,?)",
+               (f["name"], f["kind"], f.get("url", ""), f.get("content", ""), f.get("exclude", ""),
+                f.get("enabled", 1), f.get("exclusive", 0), u["id"], int(time.time())))
+    count, err = await engine.fetch_source(db.one("select * from sources where id=?", (sid,)))
+    return {**_own_source_out(db.one("select * from sources where id=?", (sid,))), "fetch_error": err}
+
+
+@app.put("/api/me/sources/{sid}")
+async def edit_my_source(sid: int, body: dict, u=Depends(current_user)):
+    _own_source(sid, u)
+    f = _source_fields(body, partial=True, flags=USER_FLAGS)
+    if f:
+        db.x(f"update sources set {', '.join(k + '=?' for k in f)} where id=?", (*f.values(), sid))
+    src = db.one("select * from sources where id=?", (sid,))
+    err = ""
+    if src["enabled"] and any(k in f for k in ("url", "content", "kind", "enabled")):
+        _, err = await engine.fetch_source(src)
+    return {**_own_source_out(db.one("select * from sources where id=?", (sid,))), "fetch_error": err}
+
+
+@app.post("/api/me/sources/{sid}/refresh")
+async def refresh_my_source(sid: int, u=Depends(current_user)):
+    count, err = await engine.fetch_source(_own_source(sid, u))
+    return {**_own_source_out(db.one("select * from sources where id=?", (sid,))), "fetch_error": err}
+
+
+@app.delete("/api/me/sources/{sid}")
+async def delete_my_source(sid: int, u=Depends(current_user)):
+    _own_source(sid, u)
+    db.x("delete from sources where id=?", (sid,))
+    return {"ok": True}
+
+
+# ---------- admin: node grants ----------
+
+def _grant_target(uid):
+    t = db.one("select * from users where id=?", (uid,))
+    if not t:
+        raise HTTPException(404, "用户不存在")
+    return t
+
+
+@app.get("/api/users/{uid}/grants")
+async def get_grants(uid: int, u=Depends(admin_user)):
+    t = _grant_target(uid)
+    grants = db.q("select source_id, node_key from node_grants where user_id=?", (uid,))
+    whole = {g["source_id"] for g in grants if not g["node_key"]}
+    single = {g["node_key"] for g in grants if g["node_key"]}
+    by_src = {}
+    for k, sid, p in engine.current_nodes():
+        by_src.setdefault(sid, []).append({"key": k, "name": p["name"], "granted": k in single})
+    out = [{"id": s["id"], "name": s["name"], "enabled": s["enabled"], "admin_only": bool(s["admin_only"]),
+            "whole": s["id"] in whole and not s["admin_only"],
+            "nodes": [] if s["admin_only"] else by_src.get(s["id"], [])}
+           for s in db.q("select * from sources where owner_id=0 order by id")]
+    return {"user": t["username"], "is_admin": bool(t["is_admin"]), "sources": out}
+
+
+@app.put("/api/users/{uid}/grants")
+async def set_grants(uid: int, body: dict, u=Depends(admin_user)):
+    _grant_target(uid)
+    sids, keys = body.get("sources", []), body.get("nodes", [])
+    if not (isinstance(sids, list) and isinstance(keys, list) and len(sids) <= 1000 and len(keys) <= 5000
+            and all(isinstance(x, int) for x in sids) and all(isinstance(x, str) for x in keys)):
+        raise HTTPException(400, "数据无效")
+    shared = {s["id"]: s for s in db.q("select id, name, admin_only from sources where owner_id=0")}
+    node_src = {k: sid for k, sid, _ in engine.current_nodes()}
+    rows = []
+    for sid in dict.fromkeys(sids):
+        if sid not in shared:
+            raise HTTPException(400, "来源不存在")
+        rows.append((sid, ""))
+    for k in dict.fromkeys(keys):
+        if k not in node_src:
+            raise HTTPException(400, "节点不存在")
+        if node_src[k] not in sids:  # a node of a source granted whole is already covered
+            rows.append((node_src[k], k))
+    for sid, _ in rows:
+        if shared[sid]["admin_only"]:
+            raise HTTPException(400, f"「{shared[sid]['name']}」仅限管理员使用，不能分配给其他用户")
+    db.x("delete from node_grants where user_id=?", (uid,))
+    for sid, k in rows:
+        db.x("insert or ignore into node_grants(user_id,source_id,node_key) values(?,?,?)", (uid, sid, k))
+    return {"ok": True, "sources": sum(1 for _, k in rows if not k), "nodes": sum(1 for _, k in rows if k)}
 
 
 # ---------- admin: users ----------
@@ -981,9 +1127,17 @@ async def list_users(request: Request, u=Depends(admin_user)):
     devices = {r["user_id"]: r["n"] for r in db.q("select user_id, count(*) n from client_devices group by user_id")}
     users = db.q("select * from users order by id")
     names = {x["id"]: x["username"] for x in users}
+    own = {r["owner_id"]: r["n"] for r in db.q("select owner_id, count(*) n from sources where owner_id<>0 group by owner_id")}
+    blocked = engine.admin_only_sources()
+    grants = {}
+    for g in db.q("select user_id, source_id, node_key from node_grants"):
+        if g["source_id"] not in blocked:
+            c = grants.setdefault(g["user_id"], {"sources": 0, "nodes": 0})
+            c["nodes" if g["node_key"] else "sources"] += 1
     return [{**public_user(x), "sub_url": f"{base_url(request)}/s/{x['token']}",
              "custom_rules": bool(x["override"]), "devices": devices.get(x["id"], 0),
-             "invited_by": names.get(x["invited_by"], "") if x["invited_by"] else ""}
+             "invited_by": names.get(x["invited_by"], "") if x["invited_by"] else "",
+             "granted": grants.get(x["id"], {"sources": 0, "nodes": 0}), "own_sources": own.get(x["id"], 0)}
             for x in users]
 
 
@@ -1030,6 +1184,8 @@ async def delete_user(uid: int, u=Depends(admin_user)):
     db.x("delete from client_devices where user_id=?", (uid,))
     db.x("delete from servers where user_id=?", (uid,))
     db.x("delete from server_codes where user_id=?", (uid,))
+    db.x("delete from node_grants where user_id=?", (uid,))
+    db.x("delete from sources where owner_id=?", (uid,))
     return {"ok": True}
 
 

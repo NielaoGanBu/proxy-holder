@@ -50,6 +50,12 @@ create table if not exists node_status(
   history text not null default '[]',
   latencies text not null default '{}'
 );
+create table if not exists node_grants(
+  user_id integer not null,
+  source_id integer not null,
+  node_key text not null default '',
+  primary key(user_id, source_id, node_key)
+);
 create table if not exists settings(key text primary key, value text not null);
 create table if not exists node_names(key text primary key, name text not null);
 create table if not exists node_order(key text primary key, pos integer not null);
@@ -181,6 +187,12 @@ def init():
         x("alter table sources add column chain integer not null default 0")
     if "exclusive" not in cols:
         x("alter table sources add column exclusive integer not null default 0")
+    if "owner_id" not in cols:  # 0: the shared pool admins maintain; otherwise the user who added it
+        x("alter table sources add column owner_id integer not null default 0")
+    if "admin_only" not in cols:
+        x("alter table sources add column admin_only integer not null default 0")
+        # chained sources are the residential-IP ones: never hand them to ordinary users
+        x("update sources set admin_only=1 where chain=1")
     if "latencies" not in {r["name"] for r in q("pragma table_info(node_status)")}:
         x("alter table node_status add column latencies text not null default '{}'")
     ucols = {r["name"] for r in q("pragma table_info(users)")}
@@ -191,6 +203,13 @@ def init():
     if "invite_id" not in ucols:
         x("alter table users add column invite_id integer not null default 0")
     x("create unique index if not exists users_email on users(email) where email<>''")
+    if not one("select value from settings where key='grants_migrated'"):
+        # before grants existed every account got every source: keep that for the accounts that already
+        # exist (minus admin-only sources); accounts created from now on start with no nodes
+        for u in q("select id from users where is_admin=0"):
+            for s in q("select id from sources where owner_id=0 and admin_only=0"):
+                x("insert or ignore into node_grants(user_id,source_id,node_key) values(?,?,'')", (u["id"], s["id"]))
+        x("insert into settings(key,value) values('grants_migrated','1')")
     for k, v in DEFAULT_SETTINGS.items():
         x("insert or ignore into settings(key,value) values(?,?)", (k, v))
     x("insert or ignore into settings(key,value) values('secret_key',?)", (secrets.token_urlsafe(48),))

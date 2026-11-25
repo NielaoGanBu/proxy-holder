@@ -95,6 +95,7 @@ const ROUTES = [
   { id: "sub", name: "我的订阅", render: viewSub },
   { id: "rules", name: "分流规则", render: viewRules },
   { id: "download", name: "下载客户端", render: viewDownload },
+  { id: "mysources", name: "我的节点", render: viewMySources, user: true },
   { id: "servers", name: "我的服务器", render: viewServers },
   { id: "sources", name: "节点来源", render: viewSources, admin: true },
   { id: "users", name: "用户管理", render: viewUsers, admin: true },
@@ -102,6 +103,8 @@ const ROUTES = [
   { id: "events", name: "事件日志", render: viewEvents, admin: true },
 ];
 let shownRoute = null, routeSeq = 0;
+// admin: tabs only admins see; user: tabs only ordinary accounts see (admins manage the shared pool instead)
+const allowedRoutes = () => ROUTES.filter((r) => me.is_admin ? !r.user : !r.admin);
 function showLogin() {
   me = null; clearInterval(refreshTimer);
   routeSeq++; shownRoute = null; $("#view").replaceChildren();
@@ -120,12 +123,12 @@ async function boot() {
   $("#who").textContent = me.username + (me.is_admin ? "（管理员）" : "");
   const nav = $("#nav"); nav.classList.remove("pill-ready");
   nav.replaceChildren(h("span", { class: "nav-pill", "aria-hidden": "true" }),
-    ...ROUTES.filter((r) => !r.admin || me.is_admin).map((x) => h("a", { href: "#" + x.id, "data-id": x.id }, x.name)));
+    ...allowedRoutes().map((x) => h("a", { href: "#" + x.id, "data-id": x.id }, x.name)));
   route();
 }
 function route() {
   clearInterval(refreshTimer);
-  const allowed = ROUTES.filter((r) => !r.admin || me.is_admin);
+  const allowed = allowedRoutes();
   const id = location.hash.slice(1) || "nodes";
   const r = allowed.find((x) => x.id === id) || allowed[0];
   setNav(r.id);
@@ -340,7 +343,9 @@ async function viewNodes(view) {
       && (!filter.src || n.source === filter.src) && (!filter.st || n.status === filter.st));
     if (!data.nodes.length) {
       body.replaceChildren(h("tr", null, h("td", { colspan: 6 + checkerNames().length, class: "empty" },
-        me.is_admin ? "还没有节点，去「节点来源」添加订阅或节点链接" : "暂无节点")));
+        me.is_admin ? "还没有节点，去「节点来源」添加订阅或节点链接"
+          : data.own_sources ? "管理员还没有给你分配节点。你自己添加的节点不在这里测速，在「我的节点」里查看。"
+            : h("span", null, "管理员还没有给你分配节点。你可以在", h("a", { href: "#mysources" }, "「我的节点」"), "添加自己的订阅或节点链接。"))));
       return;
     }
     body.replaceChildren(...ns.map((n) => h("tr", null,
@@ -670,8 +675,10 @@ async function viewRules(view) {
     h("div", { class: "editor-layout" }, h("div", { class: "card", style: "padding:12px" }, ta, out), help));
 }
 
-async function viewSources(view) {
-  const list = await api("/api/sources");
+// one table for both the shared pool (admins) and a user's own sources; `own` switches API and fields
+async function sourcesView(view, own) {
+  const base = own ? "/api/me/sources" : "/api/sources";
+  const list = await api(base);
   function form(s = {}) {
     const kind = h("select", { name: "kind" }, h("option", { value: "sub" }, "订阅链接（机场 / S-UI 等）"), h("option", { value: "links" }, "节点分享链接（每行一个）"));
     kind.value = s.kind || "sub";
@@ -679,55 +686,66 @@ async function viewSources(view) {
     const content = h("label", null, "节点链接", h("textarea", { name: "content", class: "code", style: "min-height:140px", value: s.content || "", placeholder: "每行一个分享链接：anytls://… vless://… hysteria2://…\n也可以粘贴 Clash 格式：proxies: [...]" }));
     const sync = () => { url.classList.toggle("hidden", kind.value !== "sub"); content.classList.toggle("hidden", kind.value === "sub"); };
     kind.addEventListener("change", sync); sync();
+    const check = (name, checked, text) => h("label", { class: "check" }, h("input", { name, type: "checkbox", checked }), text);
     const el = h("div", { style: "display:grid;gap:12px" },
       h("label", null, "名称（也会作为订阅里的分组名）", h("input", { name: "name", value: s.name || "", placeholder: "例如：机场A" })),
       h("label", null, "类型", kind), url, content,
       h("label", null, "排除节点（正则，匹配名称的节点会被忽略）", h("input", { name: "exclude", value: s.exclude ?? "剩余|到期|过期|官网|流量|重置|Expire|Traffic", placeholder: "可留空" })),
-      h("label", { class: "check" }, h("input", { name: "chain", type: "checkbox", checked: !!s.chain }),
-        "经「✈️ 前置中转」连接（链式代理：先连其它节点，再由它连到这里的节点，适合住宅 IP / 落地节点）"),
-      h("label", { class: "check" }, h("input", { name: "exclusive", type: "checkbox", checked: !!s.exclusive }),
-        "专用节点：不参与「自动选择」「故障转移」，只在规则指定或手动选择时使用"));
-    el.read = () => ({ name: $("[name=name]", el).value, kind: kind.value, url: $("[name=url]", el).value, content: $("[name=content]", el).value,
-      exclude: $("[name=exclude]", el).value, chain: $("[name=chain]", el).checked, exclusive: $("[name=exclusive]", el).checked });
+      own ? null : check("chain", !!s.chain, "经「✈️ 前置中转」连接（链式代理：先连其它节点，再由它连到这里的节点，适合住宅 IP / 落地节点）"),
+      check("exclusive", !!s.exclusive, "专用节点：不参与「自动选择」「故障转移」，只在规则指定或手动选择时使用"),
+      own ? null : check("admin_only", s.id ? !!s.admin_only : false, "仅管理员可用：不会出现在普通用户的订阅里，也不能分配给他们（住宅 IP 必须勾选）"),
+      own ? h("p", { class: "hint", style: "margin:0" }, "这里的节点只会出现在你自己的订阅里。服务器不会测速这些节点，延迟请在客户端里测。") : null);
+    el.read = () => {
+      const v = { name: $("[name=name]", el).value, kind: kind.value, url: $("[name=url]", el).value, content: $("[name=content]", el).value,
+        exclude: $("[name=exclude]", el).value, exclusive: $("[name=exclusive]", el).checked };
+      if (!own) Object.assign(v, { chain: $("[name=chain]", el).checked, admin_only: $("[name=admin_only]", el).checked });
+      return v;
+    };
     return el;
   }
+  const fetched = (r, ok) => toast(r.fetch_error ? `${ok}，但拉取失败：${r.fetch_error}` : `${ok}，解析到 ${r.count} 个节点`);
   const add = h("button", { class: "btn primary" }, "添加来源");
-  add.addEventListener("click", () => { const f = form(); modal("添加节点来源", f, async () => {
-    const r = await api("/api/sources", { method: "POST", body: f.read() });
-    toast(r.fetch_error ? `已添加，但拉取失败：${r.fetch_error}` : `已添加，解析到 ${r.count} 个节点`); route();
+  add.addEventListener("click", () => { const f = form(); modal(own ? "添加我的节点" : "添加节点来源", f, async () => {
+    fetched(await api(base, { method: "POST", body: f.read() }), "已添加"); route();
   }, "添加"); });
   const rows = list.map((s) => {
     const refresh = h("button", { class: "btn sm" }, "更新");
     refresh.addEventListener("click", busy(refresh, async () => {
-      const r = await api(`/api/sources/${s.id}/refresh`, { method: "POST" });
+      const r = await api(`${base}/${s.id}/refresh`, { method: "POST" });
       toast(r.fetch_error ? `更新失败：${r.fetch_error}` : `已更新，${r.count} 个节点`); route();
     }));
-    const edit = h("button", { class: "btn sm", onclick: () => { const f = form(s); modal("编辑节点来源", f, async () => {
-      await api(`/api/sources/${s.id}`, { method: "PUT", body: f.read() }); toast("已保存"); route(); }); } }, "编辑");
+    const edit = h("button", { class: "btn sm", onclick: () => { const f = form(s); modal(own ? "编辑我的节点" : "编辑节点来源", f, async () => {
+      const r = await api(`${base}/${s.id}`, { method: "PUT", body: f.read() });
+      toast(r.fetch_error ? `已保存，但拉取失败：${r.fetch_error}` : "已保存"); route(); }); } }, "编辑");
     const tog = h("button", { class: "btn sm" }, s.enabled ? "停用" : "启用");
-    tog.addEventListener("click", busy(tog, async () => { await api(`/api/sources/${s.id}`, { method: "PUT", body: { enabled: !s.enabled } }); route(); }));
+    tog.addEventListener("click", busy(tog, async () => { await api(`${base}/${s.id}`, { method: "PUT", body: { enabled: !s.enabled } }); route(); }));
     const del = h("button", { class: "btn sm danger" }, "删除");
     del.addEventListener("click", busy(del, async () => {
-      if (!confirm(`删除来源「${s.name}」？它的节点会从所有人的订阅中移除。`)) return;
-      await api(`/api/sources/${s.id}`, { method: "DELETE" }); toast("已删除"); route();
+      if (!confirm(own ? `删除「${s.name}」？它的节点会从你的订阅中移除。` : `删除来源「${s.name}」？它的节点会从所有人的订阅中移除，分配给用户的也会一起收回。`)) return;
+      await api(`${base}/${s.id}`, { method: "DELETE" }); toast("已删除"); route();
     }));
+    const tags = [s.admin_only ? h("span", { class: "tag tag-lock" }, "仅管理员") : null,
+      s.chain ? h("span", { class: "tag" }, "经前置中转") : null, s.exclusive ? h("span", { class: "tag" }, "专用") : null].filter(Boolean);
     return h("tr", null,
       h("td", null, h("div", { class: "name" }, s.name), h("div", { class: "muted", style: "font-size:12px;word-break:break-all" },
         s.kind === "sub" ? s.url.replace(/([?&](token|key|uuid|password)=)[^&]+/gi, "$1***") : "手动添加的节点链接"),
-        (s.chain || s.exclusive) ? h("div", { class: "row", style: "margin-top:4px;gap:4px" },
-          s.chain ? h("span", { class: "tag" }, "经前置中转") : null, s.exclusive ? h("span", { class: "tag" }, "专用") : null) : null),
+        tags.length ? h("div", { class: "row", style: "margin-top:4px;gap:4px" }, tags) : null),
       h("td", null, s.enabled ? h("span", { class: "s-up" }, h("span", { class: "dot" }), "启用") : h("span", { class: "s-unknown" }, h("span", { class: "dot" }), "停用")),
       h("td", { class: "num" }, s.count),
       h("td", { class: "hide-sm" }, ago(s.last_fetch), s.last_error ? h("div", { class: "err", style: "font-size:12px" }, s.last_error) : null),
       h("td", null, h("div", { class: "row" }, refresh, edit, tog, del)));
   });
   view.replaceChildren(
-    h("div", { class: "head" }, h("div", null, h("h1", null, "节点来源"),
-      h("p", { class: "muted" }, "订阅链接每 6 小时自动更新一次（可在系统设置里修改），所有用户共用这些节点。")), add),
+    h("div", { class: "head" }, h("div", null, h("h1", null, own ? "我的节点" : "节点来源"),
+      h("p", { class: "muted" }, own
+        ? "添加你自己的订阅或节点链接（最多 10 个），只会出现在你的订阅里。管理员分配给你的节点在「节点状态」里查看。"
+        : "订阅链接每 6 小时自动更新一次（可在系统设置里修改）。新用户默认没有节点，需要在「用户管理」里分配；标为「仅管理员」的来源不会给普通用户。")), add),
     h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", null,
       h("thead", null, h("tr", null, h("th", null, "名称"), h("th", null, "状态"), h("th", null, "节点数"), h("th", { class: "hide-sm" }, "上次更新"), h("th", null, "操作"))),
-      h("tbody", null, rows.length ? rows : h("tr", null, h("td", { colspan: 5, class: "empty" }, "还没有节点来源")))))));
+      h("tbody", null, rows.length ? rows : h("tr", null, h("td", { colspan: 5, class: "empty" }, own ? "还没有添加节点，点右上角的「添加来源」" : "还没有节点来源")))))));
 }
+function viewSources(view) { return sourcesView(view, false); }
+function viewMySources(view) { return sourcesView(view, true); }
 
 async function viewUsers(view) {
   const [list, inv] = await Promise.all([api("/api/users"), api("/api/invites")]);
@@ -754,11 +772,39 @@ async function viewUsers(view) {
       h("label", null, "可注册人数", h("input", { name: "max_uses", type: "number", min: 1, max: 100, value: 1 })),
       h("label", null, "有效期", days),
       h("div", { class: "span2" }, h("label", null, "备注（可选，只有管理员能看到）", h("input", { name: "note", maxlength: 40, placeholder: "例如：给小王" }))),
-      h("p", { class: "hint span2", style: "margin:0" }, "用邀请码注册的都是普通用户，使用默认分流规则；需要管理员权限的话，注册后在这里设置。"));
+      h("p", { class: "hint span2", style: "margin:0" }, "用邀请码注册的都是普通用户，使用默认分流规则，默认没有节点，注册后在这里给他们分配；需要管理员权限的话也在这里设置。"));
     modal("生成邀请码", f, async () => {
       const x = await api("/api/invites", { method: "POST", body: { max_uses: +$("[name=max_uses]", f).value, days: +days.value, note: $("[name=note]", f).value } });
       route(); showInvite(x, "邀请码已生成");
     }, "生成");
+  }
+  async function grantNodes(u) {
+    const g = await api(`/api/users/${u.id}/grants`);
+    const groups = g.sources.map((src) => {
+      const all = h("input", { type: "checkbox", checked: src.whole, disabled: src.admin_only });
+      const nodes = src.nodes.map((n) => ({ n, picked: n.granted, box: h("input", { type: "checkbox", checked: n.granted }) }));
+      nodes.forEach((x) => x.box.addEventListener("change", () => { x.picked = x.box.checked; }));
+      // a whole source covers every node: show them all ticked, and bring back the single picks if it's unticked
+      const sync = () => nodes.forEach((x) => { x.box.disabled = all.checked; x.box.checked = all.checked || x.picked; });
+      all.addEventListener("change", sync);
+      const head = h("label", { class: "check grant-src" }, all, h("span", { class: "name" }, src.name),
+        src.admin_only ? h("span", { class: "tag tag-lock" }, "仅管理员") : null,
+        src.enabled ? null : h("span", { class: "tag" }, "已停用"),
+        h("span", { class: "muted grant-note" }, src.admin_only ? "不能分配给普通用户" : `整个来源 · ${src.nodes.length} 个节点，以后新增的也会自动分配`));
+      const el = h("div", { class: "grant-group" }, head,
+        nodes.length ? h("div", { class: "grant-nodes" }, nodes.map(({ n, box }) => h("label", { class: "check" }, box, n.name))) : null);
+      queueMicrotask(sync);
+      return { src, all, nodes, el };
+    });
+    const body = h("div", { style: "display:grid;gap:10px" },
+      h("p", { class: "hint", style: "margin:0" }, `勾选整个来源，或只勾选其中几个节点。保存后 ${g.user} 下次更新订阅就会生效。`),
+      h("div", { class: "grant-list" }, groups.length ? groups.map((x) => x.el) : h("p", { class: "muted" }, "还没有节点来源")));
+    modal(`给 ${g.user} 分配节点`, body, async () => {
+      const sources = groups.filter((x) => x.all.checked && !x.src.admin_only).map((x) => x.src.id);
+      const nodes = groups.filter((x) => !x.all.checked && !x.src.admin_only).flatMap((x) => x.nodes.filter((y) => y.picked).map((y) => y.n.key));
+      const r = await api(`/api/users/${u.id}/grants`, { method: "PUT", body: { sources, nodes } });
+      toast(r.sources || r.nodes ? `已分配 ${r.sources} 个来源、${r.nodes} 个节点` : "已收回全部节点"); route();
+    });
   }
   add.addEventListener("click", () => {
     const f = h("div", { style: "display:grid;gap:12px" },
@@ -792,11 +838,18 @@ async function viewUsers(view) {
     return h("tr", null,
       h("td", null, h("div", { class: "name" }, u.username, u.is_admin ? h("span", { class: "tag", style: "margin-left:6px" }, "管理员") : null),
         u.email ? h("div", { class: "muted", style: "font-size:12px;word-break:break-all" }, u.email, u.invited_by ? ` · 由 ${u.invited_by} 邀请` : "") : null,
-        h("div", { class: "muted", style: "font-size:12px" }, u.custom_rules ? "自定义规则" : "默认规则", u.devices ? ` · ${u.devices} 台客户端` : "")),
+        h("div", { class: "muted", style: "font-size:12px" }, u.custom_rules ? "自定义规则" : "默认规则", u.devices ? ` · ${u.devices} 台客户端` : ""),
+        u.is_admin ? null : h("div", { class: "muted", style: "font-size:12px" },
+          u.granted.sources || u.granted.nodes
+            ? `已分配 ${[u.granted.sources ? `${u.granted.sources} 个来源` : "", u.granted.nodes ? `${u.granted.nodes} 个节点` : ""].filter(Boolean).join("、")}`
+            : h("span", { class: "warn-text" }, "未分配节点"),
+          u.own_sources ? ` · 自己添加 ${u.own_sources} 个来源` : "")),
       h("td", null, u.enabled ? h("span", { class: "s-up" }, h("span", { class: "dot" }), "正常") : h("span", { class: "s-down" }, h("span", { class: "dot" }), "已停用")),
       h("td", { class: "hide-sm muted" }, ago(u.last_sub_at)),
       h("td", null, h("div", { class: "row" },
-        h("button", { class: "btn sm", onclick: () => copy(u.sub_url) }, "复制订阅"), pw,
+        h("button", { class: "btn sm", onclick: () => copy(u.sub_url) }, "复制订阅"),
+        u.is_admin ? null : (() => { const b = h("button", { class: "btn sm" }, "分配节点"); b.addEventListener("click", busy(b, () => grantNodes(u))); return b; })(),
+        pw,
         self ? null : act(u.enabled ? "停用" : "启用", { enabled: !u.enabled }),
         self ? null : act(u.is_admin ? "取消管理员" : "设为管理员", { is_admin: !u.is_admin }),
         act("重置链接", { reset_token: true }, `重置 ${u.username} 的订阅链接？旧链接会立即失效。`),
@@ -824,7 +877,7 @@ async function viewUsers(view) {
         x.state === "active" ? h("button", { class: "btn sm", onclick: () => showInvite(x) }, "分享") : null, del)));
   });
   view.replaceChildren(
-    h("div", { class: "head" }, h("div", null, h("h1", null, "用户管理"), h("p", { class: "muted" }, "每个用户有自己的登录账号、分流规则和订阅链接，节点由管理员统一维护。")),
+    h("div", { class: "head" }, h("div", null, h("h1", null, "用户管理"), h("p", { class: "muted" }, "每个用户有自己的登录账号、分流规则和订阅链接。新用户默认没有节点：用「分配节点」把共享节点分给他们，他们也可以在「我的节点」里添加自己的。仅管理员可用的来源（如住宅 IP）不能分配。")),
       h("div", { class: "row" }, add, gen)),
     h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", null,
       h("thead", null, h("tr", null, h("th", null, "用户"), h("th", null, "状态"), h("th", { class: "hide-sm" }, "上次拉取订阅"), h("th", null, "操作"))),

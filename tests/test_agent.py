@@ -17,7 +17,7 @@ SHA = "a" * 64
 
 @pytest.fixture(autouse=True)
 def clean(tmp_path, monkeypatch):
-    for t in ("servers", "server_codes", "users", "node_status", "sources"):
+    for t in ("servers", "server_codes", "users", "node_status", "sources", "node_grants"):
         db.x(f"delete from {t}")
     db.x("delete from settings where key in ('default_override','admin_default_override')")
     main._fails.clear()
@@ -182,6 +182,26 @@ def test_config_group_follows_keep_proxy_groups(client):
     token = enroll(client)
     r = client.get("/api/agent/config", headers=bearer(token))
     assert r.headers["x-babel-group"] == main.quote(main.subgen.AUTO_GROUP)
+
+
+def test_config_has_only_this_users_nodes(client):
+    """A server gets the same nodes as the account's subscription: granted ones, never admin-only ones."""
+    def source(name, nodes, admin_only=0):
+        proxies = [{"name": n, "type": "anytls", "server": f"203.0.113.{i + 1}", "port": 443, "password": "pw"}
+                   for i, n in enumerate(nodes)]
+        return db.x("insert into sources(name,kind,proxies,admin_only,created_at) values(?,'links',?,?,0)",
+                    (name, json.dumps(proxies), admin_only))
+    shared = source("pool", ["东京 01", "大阪 02"])
+    source("home", ["住宅 01"], admin_only=1)
+    uid = add_user()
+    token = enroll(client)
+
+    def served():
+        cfg = yaml.safe_load(client.get("/api/agent/config", headers=bearer(token)).text)
+        return {p["name"] for p in cfg.get("proxies") or []}
+    assert served() == set()
+    db.x("insert into node_grants(user_id,source_id,node_key) values(?,?,'')", (uid, shared))
+    assert served() == {"东京 01", "大阪 02"}
 
 
 def test_config_bad_port(client):

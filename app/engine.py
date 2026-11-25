@@ -1,7 +1,9 @@
 """Source fetching, node list assembly, mihomo-backed health checks and alerting."""
 import asyncio
+import ipaddress
 import json
 import os
+import socket
 import re
 import time
 import urllib.parse as up
@@ -30,6 +32,10 @@ HISTORY_LEN = 60
 # Each round tests every node this many times and keeps the median, so one lost packet on a
 # lossy China-to-overseas route (a ~1 s TCP retransmit) does not show up as a spike or a failure.
 DELAY_SAMPLES = 3
+# limits for subscriptions an ordinary user adds: the server fetches them, so keep them small and public
+USER_FETCH_MAX_BYTES = 5 * 1024 * 1024
+USER_FETCH_REDIRECTS = 5
+USER_MAX_NODES = 1000
 
 _check_lock = asyncio.Lock()
 _sync_lock = asyncio.Lock()
@@ -40,10 +46,58 @@ state = {"last_round": 0, "last_refresh": 0, "running": False, "mihomo_error": "
 
 # ---------- sources ----------
 
+class UnsafeURL(ValueError):
+    pass
+
+
+async def _resolve(host, port):
+    infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    return [info[4][0] for info in infos]
+
+
+async def _check_public(url):
+    """Refuse URLs that point at this server or its private networks (tunnels, the tailnet, the checkers)."""
+    u = httpx.URL(url)
+    if u.scheme not in ("http", "https") or not u.host:
+        raise UnsafeURL("订阅地址必须是 http:// 或 https:// 开头的网址")
+    try:
+        addrs = await _resolve(u.host, u.port or (443 if u.scheme == "https" else 80))
+    except socket.gaierror:
+        raise UnsafeURL(f"无法解析域名 {u.host}")
+    for addr in addrs:
+        ip = ipaddress.ip_address(addr.split("%", 1)[0])
+        if getattr(ip, "ipv4_mapped", None):
+            ip = ip.ipv4_mapped
+        if not ip.is_global:
+            raise UnsafeURL("订阅地址不能指向内网、本机或保留地址")
+
+
+async def fetch_user_url(url):
+    """GET a user's subscription: public addresses only (checked on every redirect), at most 5 MB."""
+    async with httpx.AsyncClient(timeout=25, follow_redirects=False, headers={"User-Agent": FETCH_UA}) as c:
+        for _ in range(USER_FETCH_REDIRECTS + 1):
+            await _check_public(url)
+            async with c.stream("GET", url) as r:
+                if r.is_redirect and r.headers.get("location"):
+                    url = str(r.url.join(r.headers["location"]))
+                    continue
+                r.raise_for_status()
+                body = bytearray()
+                async for chunk in r.aiter_bytes():
+                    body += chunk
+                    if len(body) > USER_FETCH_MAX_BYTES:
+                        raise ValueError("订阅内容超过 5 MB")
+                return bytes(body)
+    raise ValueError("重定向次数过多")
+
+
 async def fetch_source(src):
     """Fetch/parse one source and store its proxies. Returns (count, error)."""
+    user = bool(src.get("owner_id"))
     try:
-        if src["kind"] == "sub":
+        if src["kind"] == "sub" and user:
+            proxies = links.parse_content(await fetch_user_url(src["url"]))
+        elif src["kind"] == "sub":
             async with httpx.AsyncClient(timeout=25, follow_redirects=True, headers={"User-Agent": FETCH_UA}) as c:
                 r = await c.get(src["url"])
                 r.raise_for_status()
@@ -52,13 +106,16 @@ async def fetch_source(src):
             proxies = links.parse_content(src["content"])
         if not proxies:
             raise ValueError("没有解析到任何节点")
+        if user and len(proxies) > USER_MAX_NODES:
+            raise ValueError(f"节点超过 {USER_MAX_NODES} 个")
         db.x("update sources set proxies=?, last_fetch=?, last_error='' where id=?",
              (json.dumps(proxies, ensure_ascii=False), int(time.time()), src["id"]))
         return len(proxies), ""
     except Exception as e:  # keep the last good node list on failure
-        err = f"{type(e).__name__}: {e}"[:300]
+        err = (str(e) if isinstance(e, UnsafeURL) else f"{type(e).__name__}: {e}")[:300]
         db.x("update sources set last_fetch=?, last_error=? where id=?", (int(time.time()), err, src["id"]))
-        db.log_event("warn", f"节点来源「{src['name']}」更新失败：{err}")
+        if not user:  # a user's own subscription failing is shown to that user, not logged for admins
+            db.log_event("warn", f"节点来源「{src['name']}」更新失败：{err}")
         return 0, err
 
 
@@ -69,17 +126,19 @@ async def refresh_all():
     await sync_mihomo()
 
 
-def current_nodes():
-    """Return [(key, source_id, proxy)] with globally unique proxy names."""
-    out, used = [], set()
-    custom = {r["key"]: r["name"] for r in db.q("select key, name from node_names")}
-    for src in db.q("select * from sources where enabled=1 order by id"):
+def _collect(sources, used, custom=None):
+    """[(key, source_id, proxy)] for the given sources, renaming so every name is unique within `used`."""
+    custom = custom or {}
+    out = []
+    for src in sources:
         try:
             rx = re.compile(src["exclude"], re.I) if src["exclude"].strip() else None
         except re.error:
             rx = None
         seen = {}
         for p in db.loads(src["proxies"], []):
+            if not isinstance(p, dict):
+                continue
             orig = str(p.get("name", "")).strip()
             if not orig or (rx and rx.search(orig)):
                 continue
@@ -95,12 +154,50 @@ def current_nodes():
             q = dict(p)
             q["name"] = name
             out.append((key, src["id"], q))
+    return out
+
+
+def current_nodes():
+    """The shared pool (sources admins maintain): [(key, source_id, proxy)] with globally unique names.
+
+    These are the nodes the checkers test; sources users add for themselves are not in here."""
+    custom = {r["key"]: r["name"] for r in db.q("select key, name from node_names")}
+    out = _collect(db.q("select * from sources where enabled=1 and owner_id=0 order by id"), set(), custom)
     # admin-defined order first; nodes never placed (e.g. newly imported) follow in their natural order
     pos = {r["key"]: r["pos"] for r in db.q("select key, pos from node_order")}
     if pos:
         natural = {t[0]: i for i, t in enumerate(out)}
         out.sort(key=lambda t: (0, pos[t[0]]) if t[0] in pos else (1, natural[t[0]]))
     return out
+
+
+def admin_only_sources():
+    return {r["id"] for r in db.q("select id from sources where owner_id=0 and admin_only=1")}
+
+
+def granted_filter(uid):
+    """Predicate on (key, source_id) for the shared nodes an ordinary account may use.
+
+    Admin-only sources are excluded here, at use time, whatever the grants say, so a stale grant or a
+    source switched to admin-only later can never leak those nodes."""
+    blocked = admin_only_sources()
+    whole, single = set(), set()
+    for g in db.q("select source_id, node_key from node_grants where user_id=?", (uid,)):
+        (single.add(g["node_key"]) if g["node_key"] else whole.add(g["source_id"]))
+    return lambda key, sid: sid not in blocked and (sid in whole or key in single)
+
+
+def nodes_for(u):
+    """Every node in this account's subscription: [(key, source_id, proxy)] with unique names.
+
+    Admins get the whole shared pool; others the nodes granted to them. Both also get their own sources."""
+    shared = current_nodes()
+    if not u["is_admin"]:
+        ok = granted_filter(u["id"])
+        shared = [n for n in shared if ok(n[0], n[1])]
+    used = {p["name"] for _, _, p in shared}
+    own = _collect(db.q("select * from sources where enabled=1 and owner_id=? order by id", (u["id"],)), used)
+    return shared + own
 
 
 # ---------- mihomo ----------
