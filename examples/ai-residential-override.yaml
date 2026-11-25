@@ -2,12 +2,14 @@
 # 分流总览（按顺序匹配，命中即停）
 #   1. 局域网 / 私有地址 / Tailscale / 自建服务器           → DIRECT 直连
 #   2. AI 客户端程序（ChatGPT / Claude App）的全部 TCP+UDP   → 🏠 静态住宅IP
-#   3. 泄露检测站点、STUN/TURN（WebRTC 防泄露）              → ✈️ 前置中转
+#   3. 泄露检测站点、STUN/TURN（WebRTC 防泄露）              → 🌐 出口
 #   4. DeepSeek API / 控制台                                → 🏠 静态住宅IP
 #   5. 国内域名 / 国内 AI（智谱、豆包、通义、Kimi…）         → DIRECT 直连
 #   6. 国外 AI 域名（ChatGPT、Claude、Gemini、Grok…）        → 🏠 静态住宅IP
 #   7. 国内 IP                                               → DIRECT 直连
-#   8. 其余 UDP / 其余所有流量                               → ✈️ 前置中转
+#   8. 其余 UDP / 其余所有流量                               → 🌐 出口
+# 「🌐 出口」在客户端里手动选：默认是「✈️ 前置中转」，也可以选落地机
+# （勾了链式代理、没勾专用的来源，经它的第一跳连接，例如 本机 → 东京 → 香港落地）。
 # 住宅 IP 只承载 AI 流量：域名规则对 TCP 和 UDP(QUIC) 同时生效；
 # AI App 的语音通话媒体流直连 IP、没有域名，靠第 2 条按程序名匹配
 # （电脑和安卓有效，需要在 FlClash 设置里打开「查找进程」；iOS 不支持按程序匹配）。
@@ -15,9 +17,11 @@
 # 写法 +.example.com 表示 example.com 及其所有子域名。
 # ================================================================
 
-# 客户端里只显示这两个组；节点选择 / 自动选择 / 故障转移 / 各来源分组都隐藏。
-# 以后新增的机场节点会自动进入「前置中转」，新增的住宅节点会自动进入「静态住宅IP」。
+# 客户端里只显示这几个组；节点选择 / 自动选择 / 故障转移 / 各来源分组都隐藏
+# （节点经过的「🔗 … 前置」组会自动保留）。
+# 以后新增的机场节点会自动进入「前置中转」，新增的落地机进入「出口」，新增的住宅节点进入「静态住宅IP」。
 keep-proxy-groups:
+  - 🌐 出口
   - ✈️ 前置中转
   - 🏠 静态住宅IP
 
@@ -295,24 +299,24 @@ rules:
   # ③ 隐私 / 泄露检测站点：必须走代理
   #    国内规则集把 browserleaks.com 这类站点误收录成国内域名，一旦被 ⑤ 抓走就变成直连，
   #    页面自身请求用真实出口 IP 出网，WebRTC 测试直接暴露家宽地址。
-  - DOMAIN-SUFFIX,browserleaks.com,✈️ 前置中转
-  - DOMAIN-SUFFIX,browserleaks.org,✈️ 前置中转
-  - DOMAIN-SUFFIX,browserleaks.net,✈️ 前置中转
-  - DOMAIN-SUFFIX,ipleak.net,✈️ 前置中转
-  - DOMAIN-SUFFIX,dnsleaktest.com,✈️ 前置中转
-  - DOMAIN-SUFFIX,whatismyipaddress.com,✈️ 前置中转
-  - DOMAIN-SUFFIX,ip.sb,✈️ 前置中转
+  - DOMAIN-SUFFIX,browserleaks.com,🌐 出口
+  - DOMAIN-SUFFIX,browserleaks.org,🌐 出口
+  - DOMAIN-SUFFIX,browserleaks.net,🌐 出口
+  - DOMAIN-SUFFIX,ipleak.net,🌐 出口
+  - DOMAIN-SUFFIX,dnsleaktest.com,🌐 出口
+  - DOMAIN-SUFFIX,whatismyipaddress.com,🌐 出口
+  - DOMAIN-SUFFIX,ip.sb,🌐 出口
 
-  # ③-1 STUN / TURN：必须先于国内域名和国内 IP 命中，统一走前置中转
+  # ③-1 STUN / TURN：必须先于国内域名和国内 IP 命中，统一走出口
   #    stun.miwifi.com、stun.chat.bilibili.com 这些国内 STUN 域名都在国内规则集里，
   #    被抓成 DIRECT 后 WebRTC 就从家宽直连出去，真实公网 IP 直接暴露给检测节点。
   #    和 MATCH 出口保持一致，检测结果不会再出现"未知 IP"。
   #    （AI App 的 STUN 已在 ② 按程序走住宅 IP，和它的 TCP 出口一致）
-  - DOMAIN-KEYWORD,stun,✈️ 前置中转
-  - DOMAIN-KEYWORD,turn,✈️ 前置中转
-  - AND,((NETWORK,UDP),(DST-PORT,3478)),✈️ 前置中转
-  - AND,((NETWORK,UDP),(DST-PORT,5349)),✈️ 前置中转
-  - AND,((NETWORK,UDP),(DST-PORT,19302)),✈️ 前置中转
+  - DOMAIN-KEYWORD,stun,🌐 出口
+  - DOMAIN-KEYWORD,turn,🌐 出口
+  - AND,((NETWORK,UDP),(DST-PORT,3478)),🌐 出口
+  - AND,((NETWORK,UDP),(DST-PORT,5349)),🌐 出口
+  - AND,((NETWORK,UDP),(DST-PORT,19302)),🌐 出口
 
   # ④ DeepSeek API / 控制台：走住宅 IP（必须排在国内域名和 deepseek.com 直连之前）
   - DOMAIN-SUFFIX,api.deepseek.com,🏠 静态住宅IP
@@ -332,13 +336,13 @@ rules:
   # ⑦ 国内 IP 兜底直连
   - RULE-SET,cn_ip,DIRECT
 
-  # ⑧ 其余 UDP（含 WebRTC 媒体流）统一走中转：
+  # ⑧ 其余 UDP（含 WebRTC 媒体流）统一走出口：
   #    住宅 IP 和中转节点出口不同，只要 UDP 和 TCP 不同源，
   #    IPSuper / browserleaks 就会把另一个出口标成"未知泄露源"。
-  - NETWORK,udp,✈️ 前置中转
+  - NETWORK,udp,🌐 出口
 
-  # ⑨ 其余流量（普通国外网站）：走前置中转，不占用住宅 IP
-  - MATCH,✈️ 前置中转
+  # ⑨ 其余流量（普通国外网站）：走出口，不占用住宅 IP
+  - MATCH,🌐 出口
 
 dns:
   enable: true

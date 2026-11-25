@@ -8,6 +8,7 @@ MAIN_GROUP = "节点选择"
 AUTO_GROUP = "自动选择"
 FALLBACK_GROUP = "故障转移"
 TRANSIT_GROUP = "✈️ 前置中转"
+EXIT_GROUP = "🌐 出口"
 TEST_URL = "https://www.gstatic.com/generate_204"
 UDP_CAPABLE = {"ss", "vmess", "vless", "trojan", "anytls", "hysteria", "hysteria2", "tuic", "socks5", "wireguard"}
 BUILTIN_TARGETS = {"DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"}
@@ -135,6 +136,10 @@ def base_config(nodes, sources):
                  order, with TRANSIT_GROUP as the last resort
     exclusive -> the source's nodes stay out of the automatic groups, so they are only
                  used when a rule or the user picks them explicitly
+
+    With any chained source there is also EXIT_GROUP, a manual pick for where ordinary traffic
+    leaves: TRANSIT_GROUP itself, or a chained, non-exclusive node (a landing server) reached
+    through its first hop. Landing nodes cannot sit in TRANSIT_GROUP: they dial through it.
     """
     cfg = copy.deepcopy(BASE)
     proxies, chained, exclusive = [], set(), set()
@@ -152,7 +157,7 @@ def base_config(nodes, sources):
             exclusive.add(p["name"])
         proxies.append(p)
     names = [p["name"] for p in proxies]
-    taken = set(names) | {MAIN_GROUP, AUTO_GROUP, FALLBACK_GROUP, TRANSIT_GROUP} | BUILTIN_TARGETS
+    taken = set(names) | {MAIN_GROUP, AUTO_GROUP, FALLBACK_GROUP, TRANSIT_GROUP, EXIT_GROUP} | BUILTIN_TARGETS
     src_groups = []
     for sid, src in sources.items():
         members = [p["name"] for (s, _), p in zip(nodes, proxies) if s == sid]
@@ -192,6 +197,8 @@ def base_config(nodes, sources):
     ]
     if chained:
         transit = [n for n in names if n not in chained and n not in exclusive] or ["DIRECT"]
+        landing = [n for n in names if n in chained and n not in exclusive]
+        groups.append({"name": EXIT_GROUP, "type": "select", "proxies": [TRANSIT_GROUP] + landing})
         # manual pick: the first node in the admin's order is the default, the user switches in the client
         groups.append({"name": TRANSIT_GROUP, "type": "select", "proxies": transit})
         groups += via_groups
