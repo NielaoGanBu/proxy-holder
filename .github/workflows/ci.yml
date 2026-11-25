@@ -30,6 +30,8 @@ jobs:
           node --check app/static/app.js
           node --check app/static/home.js
           bash -n deploy/remote-deploy.sh
+          python -m py_compile deploy/agent-assets.py
+          shellcheck app/agent/babel.sh tests/agent/e2e.sh
 
       - name: Unit tests
         run: pytest -q tests
@@ -48,3 +50,36 @@ jobs:
               echo "::error::private domain/IP found in the files listed above; replace it with a placeholder"; exit 1
             fi
           fi
+
+  # Install the server agent (app/agent/babel.sh) on each supported distribution, booted with systemd in a
+  # container, against a throwaway SubHub. Only on pull requests: deploys reuse this workflow and skip it.
+  agent-e2e:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - debian:12
+          - ubuntu:22.04
+          - ubuntu:24.04
+          - almalinux:9
+          - quay.io/centos/centos:stream9
+          - fedora:latest
+          - archlinux:latest
+          - opensuse/leap:15.6
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Install, check and uninstall the agent
+        env:
+          GITHUB_TOKEN: ${{ github.token }}  # agent-assets.py reads release digests from the GitHub API
+        run: bash tests/agent/e2e.sh "${{ matrix.image }}"

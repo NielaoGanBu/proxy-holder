@@ -96,6 +96,7 @@ const ROUTES = [
   { id: "rules", name: "分流规则", render: viewRules },
   { id: "download", name: "下载客户端", render: viewDownload },
   { id: "mysources", name: "我的节点", render: viewMySources, user: true },
+  { id: "servers", name: "我的服务器", render: viewServers },
   { id: "sources", name: "节点来源", render: viewSources, admin: true },
   { id: "users", name: "用户管理", render: viewUsers, admin: true },
   { id: "settings", name: "系统设置", render: viewSettings, admin: true },
@@ -542,6 +543,82 @@ async function viewDownload(view) {
         : "客户端即将推出。"))),
     v && v.notes ? h("div", { class: "card" }, h("h2", null, "更新内容"), h("p", { style: "margin:0" }, v.notes)) : null,
     h("div", { class: "dl-grid" }, ...cards));
+}
+
+// ---------- 我的服务器：在 Linux 服务器上装 babel 命令（app/agent/babel.sh），这里看它们的心跳 ----------
+const cmdBox = (cmd) => h("div", { class: "dl-cmd" }, h("code", null, cmd),
+  h("button", { class: "btn sm", type: "button", onclick: () => copy(cmd) }, "复制"));
+
+async function viewServers(view) {
+  const all = !!me.is_admin;
+  const meta = h("p", { class: "muted" });
+  const body = h("tbody");
+  const add = h("button", { class: "btn primary" }, "添加服务器");
+  add.addEventListener("click", busy(add, async () => {
+    const r = await api("/api/me/servers/code", { method: "POST" });
+    modal("添加服务器", h("div", { style: "display:grid;gap:12px" },
+      h("p", { class: "hint", style: "margin:0" }, "用 root 或能 sudo 的账号登录服务器，运行下面这条命令。安装码 15 分钟内有效，只能用一次。"),
+      h("div", { class: "invite-big" }, r.code),
+      cmdBox(r.command),
+      h("p", { class: "hint", style: "margin:0" }, "系统里没有 curl 的话用这条："),
+      cmdBox(r.command_wget),
+      h("p", { class: "hint", style: "margin:0" },
+        "支持用 systemd 的 Debian、Ubuntu、Rocky / Alma / CentOS Stream、Fedora、Arch、openSUSE，x86_64 / arm64 / armv7。",
+        "代理只监听服务器本机的 127.0.0.1:7890，不对外开放；装好后在这一页能看到它。")),
+    () => load(), "完成", { cancel: false });
+  }));
+  const cols = () => [h("th", null, "服务器"), h("th", null, "状态"), h("th", null, "当前节点"),
+    h("th", { class: "hide-sm" }, "系统代理"), h("th", { class: "hide-sm" }, "版本"), h("th", { class: "hide-sm" }, "最近上报"), h("th", null, "操作")];
+  let latest = "";
+  function row(s) {
+    const del = h("button", { class: "btn sm danger" }, "移除");
+    del.addEventListener("click", busy(del, async () => {
+      if (!confirm(`移除「${s.name}」？这台服务器下次上报时（最多 5 分钟）会自动停止代理。要把文件也清理掉，在服务器上运行 sudo babel uninstall。`)) return;
+      await api(`/api/me/servers/${s.id}`, { method: "DELETE" }); toast("已移除"); await load();
+    }));
+    const state = !s.online ? ["s-down", "离线"] : s.core_active ? ["s-up", "在线"] : ["s-warn", "内核未运行"];
+    const sys = [s.os, s.arch].filter(Boolean).join(" · ");
+    const owner = all && s.owner && s.owner !== me.username ? h("span", { class: "tag", style: "margin-left:6px" }, s.owner) : null;
+    const old = latest && s.agent && s.agent !== latest;
+    return h("tr", null,
+      h("td", null, h("div", { class: "name" }, s.name, owner),
+        h("div", { class: "muted", style: "font-size:12px" }, sys || "—", s.ip ? h("span", { class: "addr" }, ` · ${s.ip}`) : null)),
+      h("td", { style: "white-space:nowrap" }, h("span", { class: state[0] }, h("span", { class: "dot" }), state[1])),
+      h("td", null, s.node ? [h("div", { class: "name" }, s.node),
+        h("div", { class: "muted", style: "font-size:12px" }, s.group || "", s.delay ? [" · ", h("span", { class: latClass(s.delay) }, `${s.delay} ms`)] : "")] : h("span", { class: "muted" }, "—")),
+      h("td", { class: "hide-sm" }, s.proxy_env ? h("span", { class: "s-up" }, "已开启") : h("span", { class: "muted" }, "未开启"),
+        s.port ? h("div", { class: "muted", style: "font-size:12px" }, `127.0.0.1:${s.port}`) : null),
+      h("td", { class: "hide-sm" }, h("div", null, s.agent ? `babel ${s.agent}` : "—", old ? h("span", { class: "tag", style: "margin-left:6px", title: "在服务器上运行 sudo babel update" }, "可更新") : null),
+        h("div", { class: "muted", style: "font-size:12px" }, s.core ? `mihomo ${s.core}` : "")),
+      h("td", { class: "hide-sm muted", title: fmtTime(s.last_seen_at) }, ago(s.last_seen_at)),
+      h("td", null, del));
+  }
+  async function load() {
+    const data = await api("/api/me/servers" + (all ? "?all=1" : ""));
+    latest = data.agent_latest || "";
+    const online = data.servers.filter((s) => s.online).length;
+    meta.textContent = data.servers.length
+      ? `共 ${data.servers.length} 台，${online} 台在线。服务器每 5 分钟上报一次，每小时同步一次你的订阅和分流规则。` + (all ? "管理员能看到所有用户的服务器。" : "")
+      : "在 Linux 服务器上装一个 babel 命令，服务器就能用你的节点和分流规则上网。";
+    body.replaceChildren(...(data.servers.length ? data.servers.map(row)
+      : [h("tr", null, h("td", { colspan: 7, class: "empty" }, "还没有服务器。点「添加服务器」，在服务器上运行一条命令就装好了。"))]));
+  }
+  await load();
+  // `…` in the text becomes inline code
+  const md = (text) => text.split("`").map((t, i) => (i % 2 ? h("code", null, t) : t));
+  view.replaceChildren(
+    h("div", { class: "head" }, h("div", null, h("h1", null, "我的服务器"), meta), add),
+    h("div", { class: "card" }, h("div", { class: "table-wrap" }, h("table", null, h("thead", null, h("tr", null, cols())), body))),
+    h("div", { class: "card" }, h("h2", null, "在服务器上怎么用"),
+      h("ul", { style: "margin:0;padding-left:20px;display:grid;gap:6px" }, [
+        "`sudo babel on` 让之后登录的 shell 都走代理，国内站点按规则仍然直连；`sudo babel off` 关闭",
+        "`curl -x http://127.0.0.1:7890 https://example.com` 只让一条命令走代理（HTTP 和 SOCKS5 共用这个端口）",
+        "`babel status` 查看状态；`sudo babel use` 查看和切换节点",
+        "`sudo babel panel` 打开本机网页面板：通过 SSH 隧道访问，面板不对公网开放",
+        "`sudo babel update` 更新 babel 和 mihomo；`sudo babel uninstall` 卸载",
+      ].map((t) => h("li", null, md(t)))),
+      h("p", { class: "hint" }, md("服务器用的是你的分流规则。在「分流规则」改完后，服务器每小时自动同步；急的话在服务器上运行 `sudo babel sync`。"))));
+  const timer = refreshTimer = setInterval(() => view.isConnected ? load().catch(() => {}) : clearInterval(timer), 30000);
 }
 
 async function viewRules(view) {

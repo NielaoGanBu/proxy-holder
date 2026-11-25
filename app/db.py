@@ -98,6 +98,25 @@ create table if not exists email_codes(
   created_at integer not null
 );
 create index if not exists email_codes_email on email_codes(email);
+create table if not exists servers(
+  id integer primary key autoincrement,
+  user_id integer not null,
+  token_hash text unique not null,
+  name text not null default '',
+  info text not null default '{}',
+  ip text not null default '',
+  created_at integer not null,
+  last_seen_at integer not null default 0,
+  last_sync_at integer not null default 0
+);
+create index if not exists servers_user on servers(user_id);
+create table if not exists server_codes(
+  id integer primary key autoincrement,
+  user_id integer not null,
+  code_hash text unique not null,
+  expires_at integer not null,
+  created_at integer not null
+);
 """
 
 DEFAULT_SETTINGS = {

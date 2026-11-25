@@ -24,6 +24,8 @@
 - `app/static/` 原生 JS 前端，无构建步骤。`/` 是展示首页（`home.html/css/js`，动效用 `vendor/` 里固定版本的 GSAP + ScrollTrigger），控制台在 `/app`（`index.html` + `app.js`）。改了 `app.js` / `style.css` 要同步把 `index.html` 里的 `?v=N` 加一，改了 `home.css` / `home.js` 同样要把 `home.html` 里的 `?v=N` 加一，避免浏览器缓存。
 - 首页配色、字体、圆角沿用控制台 `style.css` 的 `:root` token，两边改色要一起改。
 - 首页大标题（`.hero-title` / `.sec-title` / `.cta-title`）用思源宋体 Black，`app/static/fonts/` 里只放了这些标题用到的字。改了标题文案要跑 `python3 scripts/build_display_font.py`，再把 `home.css` 和 `home.html` 里字体 URL 的 `?v=N` 一起加一（`tests/test_display_font.py` 会检查）。正文和控制台继续用系统字体。
+- `app/agent/babel.sh` 是服务器代理的安装脚本兼 `babel` 命令（`/install.sh` 返回它，`__BABEL_BASE__` 换成站点地址）。改它要过 `shellcheck`，用 `tests/agent/e2e.sh <镜像>` 在容器里实测（CI 在 PR 上对 8 个发行版跑一遍）；行为变了就把 `AGENT_VERSION` 加一，已装的服务器 `sudo babel update` 才会提示更新。服务器版配置只能监听 127.0.0.1。
+- `deploy/agent-assets.py` 把 mihomo、geo 数据、zashboard 放进下载目录（国内服务器连不上 GitHub）。不在自动发布范围内，升级 mihomo 版本时征得用户同意后在服务器上手动运行。
 - `deploy/` 部署文件；`examples/` 覆写示例；`scripts/` 开发用脚本；`tests/` pytest。
 
 ## 开发与验证

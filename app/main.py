@@ -11,7 +11,7 @@ import time
 from contextlib import asynccontextmanager
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
@@ -94,7 +94,8 @@ def public_user(u):
 
 
 def base_url(request: Request):
-    return f"https://{request.headers.get('host', 'localhost')}"
+    # SUBHUB_BASE_URL is for plain-http dev and CI instances; in production nginx fixes the Host header
+    return os.environ.get("SUBHUB_BASE_URL", "").rstrip("/") or f"https://{request.headers.get('host', 'localhost')}"
 
 
 @app.get("/")
@@ -483,6 +484,251 @@ async def delete_my_device(did: int, u=Depends(current_user)):
     if not db.one("select id from client_devices where id=? and user_id=?", (did, u["id"])):
         raise HTTPException(404, "设备不存在")
     db.x("delete from client_devices where id=? and user_id=?", (did, u["id"]))
+    return {"ok": True}
+
+
+# ---------- server agent (the `babel` command on Linux servers) ----------
+# The console hands out a one-time install code; app/agent/babel.sh trades it for a server token, then pulls
+# a server flavour of the account's subscription (proxy port on 127.0.0.1 only) and reports a heartbeat.
+
+AGENT_SCRIPT = os.path.join(HERE, "agent", "babel.sh")
+AGENT_ONLINE = 12 * 60       # the agent reports every 5 minutes
+SERVER_CODE_TTL = 15 * 60
+SERVER_CODE_LEN = 8
+MAX_SERVERS = 50             # per user
+MAX_PENDING_CODES = 5        # unused install codes per user
+AGENT_ARCHES = ("amd64", "arm64", "armv7")
+# keys a user's rules may set for their desktop client that must not reach a server: anything that opens a
+# listener or the controller, or changes where the core reads its UI and geo data from
+SERVER_STRIP = (
+    "port", "socks-port", "redir-port", "tproxy-port", "mixed-port", "listeners", "tun", "tuic-server",
+    "allow-lan", "bind-address", "lan-allowed-ips", "lan-disallowed-ips", "authentication", "skip-auth-prefixes",
+    "external-controller", "external-controller-tls", "external-controller-unix", "external-controller-pipe",
+    "external-controller-cors", "external-doh-server", "external-ui", "external-ui-name", "external-ui-url",
+    "secret", "geox-url", "geo-auto-update", "geo-update-interval", "profile", "log-level", "interface-name",
+    "routing-mark",
+)
+_agent_version = {}
+
+
+def agent_version():
+    """AGENT_VERSION from the shipped script, so heartbeats can tell an agent that an update is out."""
+    try:
+        mtime = os.path.getmtime(AGENT_SCRIPT)
+    except OSError:
+        return ""
+    if _agent_version.get("mtime") != mtime:
+        with open(AGENT_SCRIPT, encoding="utf-8") as f:
+            m = re.search(r'^AGENT_VERSION="([^"]+)"', f.read(), re.M)
+        _agent_version.update(mtime=mtime, version=m.group(1) if m else "")
+    return _agent_version["version"]
+
+
+def agent_manifest():
+    """agent-manifest.json in the download dir, written by deploy/agent-assets.py; {} when absent."""
+    try:
+        with open(os.path.join(download_dir(), "agent-manifest.json"), encoding="utf-8") as f:
+            m = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return m if isinstance(m, dict) else {}
+
+
+def _manifest_file(entry):
+    name = entry.get("file") if isinstance(entry, dict) else entry
+    return name if isinstance(name, str) and SAFE_FILE_RE.match(name) else ""
+
+
+def server_config(cfg, port, base):
+    """Turn a subscription into a config that is safe on a public server: one mixed port bound to
+    127.0.0.1, no other listeners, UI and geo data downloaded from this site instead of GitHub.
+    The agent appends external-controller and secret itself, so the secret never leaves the server."""
+    cfg = {k: v for k, v in cfg.items() if k not in SERVER_STRIP}
+    if isinstance(cfg.get("dns"), dict):
+        cfg["dns"] = {k: v for k, v in cfg["dns"].items() if k != "listen"}
+    head = {"mixed-port": port, "allow-lan": False, "bind-address": "127.0.0.1", "log-level": "warning",
+            "profile": {"store-selected": True}, "external-ui": "ui"}
+    m = agent_manifest()
+    ui = _manifest_file(m.get("ui"))
+    if ui:
+        head["external-ui-url"] = f"{base}/download/{quote(ui)}"
+    geo = m.get("geo") if isinstance(m.get("geo"), dict) else {}
+    geo = {k: _manifest_file(geo.get(k)) for k in ("geoip", "geosite", "mmdb", "asn")}
+    if all(geo.values()):
+        head["geox-url"] = {k: f"{base}/download/{quote(v)}" for k, v in geo.items()}
+        head["geo-auto-update"] = False
+    return {**head, **cfg}
+
+
+def _server_code():
+    return "".join(secrets.choice(INVITE_ALPHABET) for _ in range(SERVER_CODE_LEN))
+
+
+def _agent_info(body):
+    info = {k: _clip(body.get(k), n) for k, n in
+            (("hostname", 64), ("os", 80), ("arch", 16), ("kernel", 80), ("agent", 24), ("core", 64),
+             ("group", 64), ("node", 200))}
+    info["core_active"] = body.get("core_active") is True
+    info["proxy_env"] = body.get("proxy_env") is True
+    for k, hi in (("port", 65535), ("delay", 60000)):
+        v = body.get(k)
+        info[k] = v if isinstance(v, int) and not isinstance(v, bool) and 0 < v <= hi else None
+    return info
+
+
+def agent_server(request: Request):
+    """Bearer-token auth for the server agent; returns (user, server)."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    s = None
+    if scheme.lower() == "bearer" and token.strip():
+        s = db.one("select * from servers where token_hash=?", (_token_hash(token.strip()),))
+    u = db.one("select * from users where id=?", (s["user_id"],)) if s else None
+    if not u or not u["enabled"]:
+        raise HTTPException(401, "这台服务器已被移除，或账号已停用")
+    return u, s
+
+
+@app.get("/install.sh")
+async def install_script(request: Request):
+    with open(AGENT_SCRIPT, encoding="utf-8") as f:
+        text = f.read().replace("__BABEL_BASE__", base_url(request))
+    return PlainTextResponse(text, media_type="text/x-shellscript; charset=utf-8",
+                             headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/agent/assets")
+async def agent_assets(request: Request, arch: str = ""):
+    """Where the agent downloads the core for its CPU (public: the files are public anyway)."""
+    m = agent_manifest()
+    core = m.get("core") if isinstance(m.get("core"), dict) else {}
+    entry = core.get(arch) if arch in AGENT_ARCHES else None
+    name = _manifest_file(entry)
+    sha = entry.get("sha256", "") if isinstance(entry, dict) else ""
+    ok = bool(name and re.fullmatch(r"[0-9a-f]{64}", str(sha)))
+    return JSONResponse({"agent": agent_version(), "core_version": str(core.get("version") or ""),
+                         "core_url": f"{base_url(request)}/download/{quote(name)}" if ok else "",
+                         "core_sha256": sha if ok else ""}, headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/agent/enroll")
+async def agent_enroll(request: Request, body: dict):
+    ip = client_ip(request)
+    recent = check_fail_limit(ip)
+    code, now = norm_invite(body.get("code")), int(time.time())
+    row = db.one("select * from server_codes where code_hash=? and expires_at>?",
+                 (_code_hash("server", code), now)) if code else None
+    u = db.one("select * from users where id=?", (row["user_id"],)) if row else None
+    if not row or not u or not u["enabled"]:
+        await record_fail(ip, recent)
+        raise HTTPException(400, "安装码无效或已过期，请在网页「我的服务器」里重新生成")
+    if not db.xc("delete from server_codes where id=?", (row["id"],)):
+        raise HTTPException(400, "安装码已经用过了，请重新生成")
+    _fails.pop(ip, None)
+    if db.one("select count(*) n from servers where user_id=?", (u["id"],))["n"] >= MAX_SERVERS:
+        raise HTTPException(400, f"每个账号最多 {MAX_SERVERS} 台服务器，先在网页上移除不用的")
+    info = _agent_info(body)
+    name = info["hostname"] or "未命名服务器"
+    token = secrets.token_urlsafe(32)
+    sid = db.x("insert into servers(user_id,token_hash,name,info,ip,created_at,last_seen_at) values(?,?,?,?,?,?,?)",
+               (u["id"], _token_hash(token), name, json.dumps(info, ensure_ascii=False), ip, now, now))
+    db.log_event("info", f"{u['username']} 添加了服务器 {name}")
+    return {"token": token, "id": sid, "name": name}
+
+
+@app.get("/api/agent/config")
+async def agent_config(request: Request, port: int = 7890, ud=Depends(agent_server)):
+    u, s = ud
+    if not 1024 <= port <= 65535:
+        raise HTTPException(400, "端口要在 1024 到 65535 之间")
+    try:
+        cfg = build_for(effective_override(u), u)
+    except subgen.OverrideError:
+        cfg = build_for(subgen.DEFAULT_OVERRIDE, u)
+    cfg = server_config(cfg, port, base_url(request))
+    groups = [g.get("name") for g in cfg.get("proxy-groups") or [] if isinstance(g, dict) and g.get("name")]
+    now = int(time.time())
+    db.x("update servers set last_sync_at=?, last_seen_at=? where id=?", (now, now, s["id"]))
+    db.x("update users set last_sub_at=? where id=?", (now, u["id"]))
+    return PlainTextResponse(subgen.dump(cfg), media_type="text/yaml; charset=utf-8", headers={
+        "Cache-Control": "no-store",
+        # the group the agent reports and switches: the first one, i.e. 节点选择 unless the rules reorder them
+        "X-Babel-Group": quote(groups[0]) if groups else "",
+    })
+
+
+@app.post("/api/agent/beat")
+async def agent_beat(request: Request, body: dict, ud=Depends(agent_server)):
+    u, s = ud
+    info = _agent_info(body)
+    db.x("update servers set info=?, ip=?, last_seen_at=? where id=?",
+         (json.dumps(info, ensure_ascii=False), client_ip(request), int(time.time()), s["id"]))
+    core = agent_manifest().get("core")
+    return {"ok": True, "agent_latest": agent_version(),
+            "core_latest": str(core.get("version") or "") if isinstance(core, dict) else ""}
+
+
+@app.post("/api/agent/leave")
+async def agent_leave(ud=Depends(agent_server)):
+    u, s = ud
+    db.x("delete from servers where id=?", (s["id"],))
+    db.log_event("info", f"{u['username']} 卸载了服务器 {s['name']} 上的代理")
+    return {"ok": True}
+
+
+def _server_out(s, now, owner=None):
+    info = db.loads(s["info"], {})
+    out = {"id": s["id"], "name": s["name"], "ip": s["ip"], "created_at": s["created_at"],
+           "last_seen_at": s["last_seen_at"], "last_sync_at": s["last_sync_at"],
+           "online": now - s["last_seen_at"] < AGENT_ONLINE,
+           **{k: info.get(k) for k in ("hostname", "os", "arch", "kernel", "agent", "core", "core_active",
+                                       "proxy_env", "port", "group", "node", "delay")}}
+    if owner is not None:
+        out["owner"] = owner
+    return out
+
+
+@app.get("/api/me/servers")
+async def my_servers(show_all: int = Query(0, alias="all"), u=Depends(current_user)):
+    now = int(time.time())
+    if show_all and u["is_admin"]:
+        names = {x["id"]: x["username"] for x in db.q("select id, username from users")}
+        rows = db.q("select * from servers order by user_id, id")
+        servers = [_server_out(s, now, names.get(s["user_id"], "?")) for s in rows]
+    else:
+        servers = [_server_out(s, now) for s in db.q("select * from servers where user_id=? order by id", (u["id"],))]
+    return {"servers": servers, "agent_latest": agent_version()}
+
+
+@app.post("/api/me/servers/code")
+async def new_server_code(request: Request, u=Depends(current_user)):
+    now = int(time.time())
+    db.x("delete from server_codes where expires_at<=?", (now,))
+    if db.one("select count(*) n from servers where user_id=?", (u["id"],))["n"] >= MAX_SERVERS:
+        raise HTTPException(400, f"每个账号最多 {MAX_SERVERS} 台服务器，先移除不用的")
+    if db.one("select count(*) n from server_codes where user_id=?", (u["id"],))["n"] >= MAX_PENDING_CODES:
+        raise HTTPException(429, "还没用的安装码太多了，等 15 分钟后再生成")
+    for _ in range(5):
+        code = _server_code()
+        try:
+            db.x("insert into server_codes(user_id,code_hash,expires_at,created_at) values(?,?,?,?)",
+                 (u["id"], _code_hash("server", code), now + SERVER_CODE_TTL, now))
+            break
+        except sqlite3.IntegrityError:
+            continue
+    else:
+        raise HTTPException(500, "生成安装码失败，请重试")
+    shown, base = fmt_invite(code), base_url(request)
+    return {"code": shown, "expires_at": now + SERVER_CODE_TTL,
+            "command": f"curl -fsSL {base}/install.sh | sudo bash -s -- --code {shown}",
+            "command_wget": f"wget -qO- {base}/install.sh | sudo bash -s -- --code {shown}"}
+
+
+@app.delete("/api/me/servers/{sid}")
+async def delete_server(sid: int, u=Depends(current_user)):
+    s = db.one("select * from servers where id=?", (sid,))
+    if not s or (s["user_id"] != u["id"] and not u["is_admin"]):
+        raise HTTPException(404, "服务器不存在")
+    db.x("delete from servers where id=?", (sid,))
     return {"ok": True}
 
 
@@ -936,6 +1182,8 @@ async def delete_user(uid: int, u=Depends(admin_user)):
         raise HTTPException(400, "不能删除自己")
     db.x("delete from users where id=?", (uid,))
     db.x("delete from client_devices where user_id=?", (uid,))
+    db.x("delete from servers where user_id=?", (uid,))
+    db.x("delete from server_codes where user_id=?", (uid,))
     db.x("delete from node_grants where user_id=?", (uid,))
     db.x("delete from sources where owner_id=?", (uid,))
     return {"ok": True}
