@@ -1,7 +1,7 @@
 # ================================================================
 # 分流总览（按顺序匹配，命中即停）
 #   1. 局域网 / 私有地址 / Tailscale / 自建服务器           → DIRECT 直连
-#   2. AI 客户端程序（ChatGPT / Claude App）的全部 TCP+UDP   → 🏠 静态住宅IP
+#   2. AI 客户端程序（ChatGPT / Claude / Gemini / Antigravity）的全部 TCP+UDP → 🏠 静态住宅IP
 #   3. 泄露检测站点、STUN/TURN（WebRTC 防泄露）              → 🌐 出口
 #   4. DeepSeek API / 控制台                                → 🏠 静态住宅IP
 #   5. 国内域名 / 国内 AI（智谱、豆包、通义、Kimi…）         → DIRECT 直连
@@ -82,28 +82,58 @@ rule-providers:
       - '+.intercom.io'
       - '+.intercomcdn.com'
       - 'client-api.arkoselabs.com'
-      # Google Gemini / AI Studio / NotebookLM / DeepMind / Jules
+      # Google Gemini / AI Studio / NotebookLM / DeepMind / Jules（对照 v2fly geosite:google-deepmind）
       - '+.gemini.google.com'
       - '+.gemini.google'
       - '+.gemini.gstatic.com'
       - '+.bard.google.com'
+      - 'geminiweb-pa.clients.google.com'          # Gemini 网页版后端
+      - 'geminiweb-pa.clients6.google.com'
+      - '+.robinfrontend-pa.googleapis.com'        # Gemini App 后端
+      - '+.proactivebackend-pa.googleapis.com'
+      - '+.geller-pa.googleapis.com'
+      - 'appsgenaiserver-pa.clients.google.com'    # Gmail / 文档 / 云端硬盘里的 Gemini 侧栏
+      - 'appsgenaiserver-pa.clients6.google.com'
+      - 'appsgenaiserver-pa.googleapis.com'
       - '+.aistudio.google.com'
       - '+.ai.studio'
       - '+.ai.google.dev'
+      - 'alkalicore-pa.clients6.google.com'        # AI Studio 后端
+      - 'alkalimakersuite-pa.clients6.google.com'
+      - 'webchannel-alkalimakersuite-pa.clients6.google.com'
       - '+.generativeai.google'
       - '+.generativelanguage.googleapis.com'
       - '+.makersuite.google.com'
       - '+.labs.google'
+      - '+.labs.google.com'
+      - '+.aisandbox-pa.googleapis.com'
       - '+.notebooklm.google.com'
+      - '+.notebooklm.google'
       - '+.notebooklm.googleapis.com'
+      - 'notebooklm-pa.googleapis.com'
+      - '+.labstailwind.pa.googleapis.com'
+      - '+.notebook.google.com'
+      - '+.notebook.google'
       - '+.jules.google.com'
+      - '+.jules.google'
       - '+.deepmind.com'
       - '+.deepmind.google'
-      - '+.antigravity.google'
       - '+.flow.google.com'
+      - '+.flow.google'
       - '+.stitch.withgoogle.com'
       - '+.opal.google.com'
-      - '+.notebook.google.com'
+      - '+.opal.google'
+      - '+.gemma.ai'
+      # Google Antigravity / Gemini Code Assist / Gemini CLI（编辑器和命令行的模型请求都走 cloudcode-pa）
+      - '+.antigravity.google'
+      - 'antigravity.googleapis.com'
+      - 'antigravity-pa.googleapis.com'
+      - '+.antigravity-unleash.goog'
+      - 'cloudcode-pa.googleapis.com'
+      - 'daily-cloudcode-pa.googleapis.com'
+      - 'cloudaicompanion.googleapis.com'
+      - '+.aicode.googleapis.com'                  # Android Studio 里的 Gemini
+      - '+.aida.googleapis.com'
       # xAI / Grok
       - '+.x.ai'
       - '+.grok.com'
@@ -295,6 +325,15 @@ rules:
   - PROCESS-NAME,claude.exe,🏠 静态住宅IP               # Windows Claude
   - PROCESS-NAME,com.openai.chatgpt,🏠 静态住宅IP       # 安卓 ChatGPT
   - PROCESS-NAME,com.anthropic.claude,🏠 静态住宅IP     # 安卓 Claude
+  - PROCESS-NAME,com.google.android.apps.bard,🏠 静态住宅IP  # 安卓 Gemini
+  - PROCESS-NAME,Antigravity,🏠 静态住宅IP              # macOS Antigravity
+  - PROCESS-NAME,Antigravity Helper,🏠 静态住宅IP       # macOS Antigravity 的网络子进程
+  - PROCESS-NAME,Antigravity Helper (Renderer),🏠 静态住宅IP
+  - PROCESS-NAME,Antigravity Helper (Plugin),🏠 静态住宅IP  # 扩展宿主
+  - PROCESS-NAME,Antigravity.exe,🏠 静态住宅IP          # Windows Antigravity
+  - PROCESS-NAME,language_server_macos_arm,🏠 静态住宅IP     # Antigravity 的 Agent 后台进程
+  - PROCESS-NAME,language_server_macos_x64,🏠 静态住宅IP
+  - PROCESS-NAME,language_server_windows_x64.exe,🏠 静态住宅IP
 
   # ③ 隐私 / 泄露检测站点：必须走代理
   #    国内规则集把 browserleaks.com 这类站点误收录成国内域名，一旦被 ⑤ 抓走就变成直连，
