@@ -1053,6 +1053,8 @@ async def put_settings(body: dict, u=Depends(admin_user)):
             except subgen.OverrideError as e:
                 label = "管理员默认规则" if k == "admin_default_override" else "默认规则"
                 raise HTTPException(400, f"{label}：{e}")
+            if k == "default_override" and v.strip() == subgen.DEFAULT_OVERRIDE.strip():
+                v = ""  # an unedited copy would freeze the built-in rules and hide later code updates
         db.set_setting(k, v)
     engine.wake()
     return {"ok": True}

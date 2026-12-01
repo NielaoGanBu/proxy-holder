@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import db  # noqa: E402
 import main  # noqa: E402
+import subgen  # noqa: E402
 
 PW = "correct-horse-1"
 
@@ -168,6 +169,17 @@ def test_admin_can_set_notice(client):
     assert client.put("/api/settings", json={"client_notice": "  周末升级  "}).status_code == 200
     assert client.get("/api/settings").json()["client_notice"] == "周末升级"
     assert client.put("/api/settings", json={"client_notice": "x" * 501}).status_code == 400
+
+
+def test_saving_the_unedited_default_rules_keeps_following_the_code(client):
+    add_user(is_admin=1)
+    web_login(client)
+    shown = client.get("/api/settings").json()["default_override"]
+    assert shown == subgen.DEFAULT_OVERRIDE
+    assert client.put("/api/settings", json={"default_override": shown + "\n"}).status_code == 200
+    assert db.get_setting("default_override") == ""
+    assert client.put("/api/settings", json={"default_override": "rules: ['MATCH,DIRECT']"}).status_code == 200
+    assert db.get_setting("default_override") == "rules: ['MATCH,DIRECT']"
 
 
 # ---------- console devices ----------

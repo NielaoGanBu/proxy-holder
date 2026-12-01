@@ -172,6 +172,24 @@ def test_default_rules_send_ai_to_its_own_group_and_china_direct():
     assert rules[-1] == "MATCH,节点选择"
 
 
+def test_default_rules_show_only_the_main_and_ai_groups():
+    cfg = build(subgen.DEFAULT_OVERRIDE)
+    names = [g["name"] for g in cfg["proxy-groups"]]
+    # 住宅 is chained in the fixture, so the groups it dials through stay (hidden groups would break it)
+    assert names[0] == "节点选择" and names[-1] == "🤖 AI"
+    for gone in ("自动选择", "故障转移", "机场A", "自建", "住宅"):
+        assert gone not in names
+    main_group = groups(cfg)["节点选择"]["proxies"]
+    assert main_group == ["HK 01", "US", "SG home", "DIRECT"]
+    assert subgen.validate(cfg) == []
+
+
+def test_keep_drops_references_to_hidden_groups():
+    cfg = build("keep-proxy-groups: ['节点选择']\nrules: ['MATCH,节点选择']")
+    assert "自动选择" not in groups(cfg)["节点选择"]["proxies"]
+    assert subgen.validate(cfg) == []
+
+
 def test_default_rules_work_without_any_nodes():
     cfg = subgen.apply_override(subgen.base_config([], {}), subgen.parse_override(subgen.DEFAULT_OVERRIDE))
     assert subgen.validate(cfg) == []

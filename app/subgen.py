@@ -181,7 +181,19 @@ def apply_override(cfg, ov):
             if n in by_name and n not in keep:
                 keep.add(n)
                 need += [m for m in by_name[n].get("proxies") or [] if m in by_name]
-        cfg["proxy-groups"] = [g for g in cfg.get("proxy-groups", []) if g.get("name") in keep]
+        hidden = {g.get("name") for g in cfg.get("proxy-groups", []) if g.get("name") not in keep}
+        kept = []
+        for g in cfg.get("proxy-groups", []):
+            if g.get("name") in hidden:
+                continue
+            members = g.get("proxies") or []
+            if any(m in hidden for m in members):
+                # a kept group listing a hidden one (节点选择 -> 自动选择) would point at nothing
+                g = {**g, "proxies": [m for m in members if m not in hidden]}
+                if not g["proxies"] and not any(g.get(k) for k in ("use", "include-all", "include-all-proxies")):
+                    g["proxies"] = ["DIRECT"]
+            kept.append(g)
+        cfg["proxy-groups"] = kept
     cfg["proxy-groups"] = ((ov.get("prepend-proxy-groups") or []) + cfg.get("proxy-groups", [])
                            + (ov.get("append-proxy-groups") or []))
     cfg["rules"] = (ov.get("prepend-rules") or []) + (cfg.get("rules") or []) + (ov.get("append-rules") or [])
