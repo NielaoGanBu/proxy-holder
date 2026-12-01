@@ -13,9 +13,11 @@
 # 「🤖 AI」默认跟随「节点选择」；想让 AI 固定用某个地区（比如美国、日本，
 # 很多 AI 服务不支持香港），在客户端里把「🤖 AI」切到那个节点即可，不影响其它网站。
 # 第 3 条按程序名匹配，电脑和安卓有效，需要在客户端设置里打开「查找进程」；iOS 不支持。
+# 客户端里只显示「节点选择」「🤖 AI」两个组，在里面直接选节点；
+# 自动选择 / 故障转移 / 各来源分组都隐藏（见下面的 keep-proxy-groups）。
 # ================================================================
 #
-# 可用代理组：节点选择 / 自动选择 / 故障转移 / 🤖 AI / 各节点来源名称
+# 可用代理组：节点选择 / 🤖 AI（删掉 keep-proxy-groups 后还有 自动选择 / 故障转移 / 各节点来源名称）
 #
 #   rules:            整体替换默认规则
 #   prepend-rules:    插到规则最前面（优先级最高）
@@ -30,11 +32,15 @@ prepend-rules:
   # - DOMAIN-SUFFIX,example.com,DIRECT
   # - DOMAIN-KEYWORD,example,节点选择
 
+# 只保留「节点选择」，加上下面的「🤖 AI」，客户端里就只有这两个组
+keep-proxy-groups:
+  - 节点选择
+
 append-proxy-groups:
   # AI 专用组：默认跟随「节点选择」，也可以单独选一个节点
   - name: 🤖 AI
     type: select
-    proxies: [节点选择, 自动选择, 故障转移]
+    proxies: [节点选择]
     include-all-proxies: true
 
 rule-providers:
