@@ -158,6 +158,25 @@ def test_default_rules_send_webrtc_through_the_proxy_before_domestic_rules():
     assert rules.index("RULE-SET,private,DIRECT") < rules.index("DOMAIN-KEYWORD,stun,节点选择")
 
 
+def test_default_rules_send_ai_to_its_own_group_and_china_direct():
+    cfg = build(subgen.DEFAULT_OVERRIDE)
+    rules, g = cfg["rules"], groups(cfg)
+    ai = g["🤖 AI"]
+    assert ai["type"] == "select" and ai["proxies"][0] == "节点选择" and ai["include-all-proxies"]
+    assert "🏠 静态住宅IP" not in subgen.DEFAULT_OVERRIDE and "✈️ 前置中转" not in subgen.DEFAULT_OVERRIDE
+    # domestic AI stays direct, foreign AI beats the domestic lists, which beat the catch-all
+    assert (rules.index("RULE-SET,ai_domestic,DIRECT") < rules.index("RULE-SET,ai_foreign,🤖 AI")
+            < rules.index("RULE-SET,cn,DIRECT") < rules.index("RULE-SET,cn_ip,DIRECT"))
+    assert rules.index("RULE-SET,global,节点选择") < rules.index("RULE-SET,cn,DIRECT")
+    assert "PROCESS-NAME,ChatGPT,🤖 AI" in rules
+    assert rules[-1] == "MATCH,节点选择"
+
+
+def test_default_rules_work_without_any_nodes():
+    cfg = subgen.apply_override(subgen.base_config([], {}), subgen.parse_override(subgen.DEFAULT_OVERRIDE))
+    assert subgen.validate(cfg) == []
+
+
 @pytest.mark.parametrize("bad", ["- just a list", "rules: notalist", "rule-providers: [1]", "a: [unclosed"])
 def test_bad_overrides_rejected(bad):
     with pytest.raises(subgen.OverrideError):

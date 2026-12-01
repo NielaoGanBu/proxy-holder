@@ -1,6 +1,7 @@
 """Build per-user mihomo/Clash subscription configs and apply user overrides."""
 import copy
 import re
+from pathlib import Path
 
 import yaml
 
@@ -15,58 +16,8 @@ BUILTIN_TARGETS = {"DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"}
 LIST_KEYS = ("prepend-rules", "append-rules", "prepend-proxy-groups", "append-proxy-groups",
              "prepend-proxies", "append-proxies", "keep-proxy-groups")
 
-RS = "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo"
-
-DEFAULT_OVERRIDE = f"""# 覆写规则（YAML），会合并到订阅生成的配置里。
-# 可用代理组：{MAIN_GROUP} / {AUTO_GROUP} / {FALLBACK_GROUP} / 各节点来源名称
-#
-#   rules:            整体替换默认规则
-#   prepend-rules:    插到规则最前面（优先级最高）
-#   append-rules:     追加到规则末尾（排在 MATCH 后面的规则不会生效）
-#   rule-providers:   规则集，和默认的合并
-#   append-proxy-groups / prepend-proxy-groups: 添加自定义代理组
-#   keep-proxy-groups: 只保留列出的代理组，其余自动生成的组隐藏（组内节点仍会自动更新）
-#   其它顶层键（如 dns、mode）直接覆盖
-
-prepend-rules:
-  # 例：让某个网站直连 / 走代理
-  # - DOMAIN-SUFFIX,example.com,DIRECT
-  # - DOMAIN-KEYWORD,openai,{MAIN_GROUP}
-
-rule-providers:
-  private:     {{type: http, behavior: domain, format: mrs, interval: 86400, proxy: {MAIN_GROUP}, path: ./ruleset/private.mrs,     url: "{RS}/geosite/private.mrs"}}
-  ads:         {{type: http, behavior: domain, format: mrs, interval: 86400, proxy: {MAIN_GROUP}, path: ./ruleset/ads.mrs,         url: "{RS}/geosite/category-ads-all.mrs"}}
-  ai:          {{type: http, behavior: domain, format: mrs, interval: 86400, proxy: {MAIN_GROUP}, path: ./ruleset/ai.mrs,          url: "{RS}/geosite/category-ai-!cn.mrs"}}
-  global:      {{type: http, behavior: domain, format: mrs, interval: 86400, proxy: {MAIN_GROUP}, path: ./ruleset/global.mrs,      url: "{RS}/geosite/geolocation-!cn.mrs"}}
-  cn:          {{type: http, behavior: domain, format: mrs, interval: 86400, proxy: {MAIN_GROUP}, path: ./ruleset/cn.mrs,          url: "{RS}/geosite/cn.mrs"}}
-  telegram_ip: {{type: http, behavior: ipcidr, format: mrs, interval: 86400, proxy: {MAIN_GROUP}, path: ./ruleset/telegram_ip.mrs, url: "{RS}/geoip/telegram.mrs"}}
-  cn_ip:       {{type: http, behavior: ipcidr, format: mrs, interval: 86400, proxy: {MAIN_GROUP}, path: ./ruleset/cn_ip.mrs,       url: "{RS}/geoip/cn.mrs"}}
-
-rules:
-  - RULE-SET,private,DIRECT
-  - RULE-SET,ads,REJECT
-  # WebRTC 防泄露：泄露检测站点和 STUN/TURN 必须排在国内规则前面走代理。
-  # 国内 STUN（如 stun.miwifi.com）在 cn 规则集里，被判成 DIRECT 后浏览器会从本地网络直连，真实 IP 就暴露了。
-  - DOMAIN-SUFFIX,browserleaks.com,{MAIN_GROUP}
-  - DOMAIN-SUFFIX,browserleaks.org,{MAIN_GROUP}
-  - DOMAIN-SUFFIX,browserleaks.net,{MAIN_GROUP}
-  - DOMAIN-SUFFIX,ipleak.net,{MAIN_GROUP}
-  - DOMAIN-SUFFIX,dnsleaktest.com,{MAIN_GROUP}
-  - DOMAIN-SUFFIX,whatismyipaddress.com,{MAIN_GROUP}
-  - DOMAIN-SUFFIX,ip.sb,{MAIN_GROUP}
-  - DOMAIN-KEYWORD,stun,{MAIN_GROUP}
-  - DOMAIN-KEYWORD,turn,{MAIN_GROUP}
-  - AND,((NETWORK,UDP),(DST-PORT,3478)),{MAIN_GROUP}
-  - AND,((NETWORK,UDP),(DST-PORT,5349)),{MAIN_GROUP}
-  - AND,((NETWORK,UDP),(DST-PORT,19302)),{MAIN_GROUP}
-  - RULE-SET,ai,{MAIN_GROUP}
-  - RULE-SET,global,{MAIN_GROUP}
-  - RULE-SET,cn,DIRECT
-  - RULE-SET,telegram_ip,{MAIN_GROUP},no-resolve
-  - GEOIP,private,DIRECT,no-resolve
-  - RULE-SET,cn_ip,DIRECT
-  - MATCH,{MAIN_GROUP}
-"""
+# rules for accounts that have not saved their own (and no default is saved in the settings)
+DEFAULT_OVERRIDE = (Path(__file__).with_name("default_override.yaml")).read_text(encoding="utf-8")
 
 BASE = {
     "mixed-port": 7890,

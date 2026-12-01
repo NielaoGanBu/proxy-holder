@@ -1,0 +1,385 @@
+# 普通用户的默认分流规则（YAML），会合并到订阅生成的配置里。
+# ================================================================
+# 分流总览（按顺序匹配，命中即停）
+#   1. 局域网 / 私有地址 / Tailscale                        → DIRECT 直连
+#   2. 广告                                                  → REJECT 拦截
+#   3. AI 客户端程序（ChatGPT / Claude / Gemini / Antigravity） → 🤖 AI
+#   4. 泄露检测站点、STUN/TURN（WebRTC 防泄露）              → 节点选择
+#   5. 国内 AI（智谱、豆包、通义、Kimi、DeepSeek…）           → DIRECT 直连
+#   6. 国外 AI（ChatGPT、Claude、Gemini、Grok…）              → 🤖 AI
+#   7. 国外网站                                              → 节点选择
+#   8. 国内网站 / 国内 IP                                    → DIRECT 直连
+#   9. 其余流量                                              → 节点选择
+# 「🤖 AI」默认跟随「节点选择」；想让 AI 固定用某个地区（比如美国、日本，
+# 很多 AI 服务不支持香港），在客户端里把「🤖 AI」切到那个节点即可，不影响其它网站。
+# 第 3 条按程序名匹配，电脑和安卓有效，需要在客户端设置里打开「查找进程」；iOS 不支持。
+# ================================================================
+#
+# 可用代理组：节点选择 / 自动选择 / 故障转移 / 🤖 AI / 各节点来源名称
+#
+#   rules:            整体替换默认规则
+#   prepend-rules:    插到规则最前面（优先级最高）
+#   append-rules:     追加到规则末尾（排在 MATCH 后面的规则不会生效）
+#   rule-providers:   规则集，和默认的合并
+#   append-proxy-groups / prepend-proxy-groups: 添加自定义代理组
+#   keep-proxy-groups: 只保留列出的代理组，其余自动生成的组隐藏（组内节点仍会自动更新）
+#   其它顶层键（如 dns、mode）直接覆盖
+
+prepend-rules:
+  # 例：让某个网站直连 / 走代理
+  # - DOMAIN-SUFFIX,example.com,DIRECT
+  # - DOMAIN-KEYWORD,example,节点选择
+
+append-proxy-groups:
+  # AI 专用组：默认跟随「节点选择」，也可以单独选一个节点
+  - name: 🤖 AI
+    type: select
+    proxies: [节点选择, 自动选择, 故障转移]
+    include-all-proxies: true
+
+rule-providers:
+  private:     {type: http, behavior: domain, format: mrs, interval: 86400, proxy: 节点选择, path: ./ruleset/private.mrs,     url: "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/private.mrs"}
+  ads:         {type: http, behavior: domain, format: mrs, interval: 86400, proxy: 节点选择, path: ./ruleset/ads.mrs,         url: "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/category-ads-all.mrs"}
+  ai:          {type: http, behavior: domain, format: mrs, interval: 86400, proxy: 节点选择, path: ./ruleset/ai.mrs,          url: "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/category-ai-!cn.mrs"}
+  global:      {type: http, behavior: domain, format: mrs, interval: 86400, proxy: 节点选择, path: ./ruleset/global.mrs,      url: "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/geolocation-!cn.mrs"}
+  cn:          {type: http, behavior: domain, format: mrs, interval: 86400, proxy: 节点选择, path: ./ruleset/cn.mrs,          url: "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geosite/cn.mrs"}
+  telegram_ip: {type: http, behavior: ipcidr, format: mrs, interval: 86400, proxy: 节点选择, path: ./ruleset/telegram_ip.mrs, url: "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geoip/telegram.mrs"}
+  cn_ip:       {type: http, behavior: ipcidr, format: mrs, interval: 86400, proxy: 节点选择, path: ./ruleset/cn_ip.mrs,       url: "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geoip/cn.mrs"}
+
+  tailscale:
+    type: inline
+    behavior: domain
+    payload: ['+.ts.net', '+.tailscale.com', '+.tailscale.io']
+
+  # 国外 AI 服务（与 examples/ai-residential-override.yaml 同一份名单）：走「🤖 AI」
+  ai_foreign:
+    type: inline
+    behavior: domain
+    payload:
+      # OpenAI / ChatGPT / Sora
+      - '+.openai.com'
+      - '+.chatgpt.com'
+      - '+.chat.com'
+      - '+.chatgpt.site'
+      - '+.sora.com'
+      - '+.oaistatic.com'
+      - '+.oaiusercontent.com'
+      - '+.oaistatsig.com'
+      # Anthropic / Claude
+      - '+.anthropic.com'
+      - '+.claude.ai'
+      - '+.claude.com'
+      - '+.clau.de'
+      - '+.claudemcpclient.com'
+      - '+.claudemcpcontent.com'
+      - '+.claudeusercontent.com'
+      # 补充自 v2fly/domain-list-community 与 MetaCubeX geosite:anthropic
+      - '+.anthropic.team'
+      - '+.antspace.dev'
+      - '+.chatbotclaude.com'
+      - '+.claude.app'
+      - '+.claude.dev'
+      - '+.claude.new'
+      - '+.claude.site'
+      - '+.claudeacademy.com'
+      - '+.claudepages.dev'
+      - '+.claudestudio.com'
+      - 'servd-anthropic-website.b-cdn.net'
+      # Claude 网页 / Claude Code 依赖的第三方服务（遥测、风控、客服；与 Claude 主站同出口更稳）
+      - '+.statsigapi.net'
+      - '+.featureassets.org'
+      - '+.prodregistryv2.org'
+      - '+.sentry.io'
+      - '+.intercom.io'
+      - '+.intercomcdn.com'
+      - 'client-api.arkoselabs.com'
+      # Google Gemini / AI Studio / NotebookLM / DeepMind / Jules（对照 v2fly geosite:google-deepmind）
+      - '+.gemini.google.com'
+      - '+.gemini.google'
+      - '+.gemini.gstatic.com'
+      - '+.bard.google.com'
+      - 'geminiweb-pa.clients.google.com'          # Gemini 网页版后端
+      - 'geminiweb-pa.clients6.google.com'
+      - '+.robinfrontend-pa.googleapis.com'        # Gemini App 后端
+      - '+.proactivebackend-pa.googleapis.com'
+      - '+.geller-pa.googleapis.com'
+      - 'appsgenaiserver-pa.clients.google.com'    # Gmail / 文档 / 云端硬盘里的 Gemini 侧栏
+      - 'appsgenaiserver-pa.clients6.google.com'
+      - 'appsgenaiserver-pa.googleapis.com'
+      - '+.aistudio.google.com'
+      - '+.ai.studio'
+      - '+.ai.google.dev'
+      - 'alkalicore-pa.clients6.google.com'        # AI Studio 后端
+      - 'alkalimakersuite-pa.clients6.google.com'
+      - 'webchannel-alkalimakersuite-pa.clients6.google.com'
+      - '+.generativeai.google'
+      - '+.generativelanguage.googleapis.com'
+      - '+.makersuite.google.com'
+      - '+.labs.google'
+      - '+.labs.google.com'
+      - '+.aisandbox-pa.googleapis.com'
+      - '+.notebooklm.google.com'
+      - '+.notebooklm.google'
+      - '+.notebooklm.googleapis.com'
+      - 'notebooklm-pa.googleapis.com'
+      - '+.labstailwind.pa.googleapis.com'
+      - '+.notebook.google.com'
+      - '+.notebook.google'
+      - '+.jules.google.com'
+      - '+.jules.google'
+      - '+.deepmind.com'
+      - '+.deepmind.google'
+      - '+.flow.google.com'
+      - '+.flow.google'
+      - '+.stitch.withgoogle.com'
+      - '+.opal.google.com'
+      - '+.opal.google'
+      - '+.gemma.ai'
+      # Google Antigravity / Gemini Code Assist / Gemini CLI（编辑器和命令行的模型请求都走 cloudcode-pa）
+      - '+.antigravity.google'
+      - 'antigravity.googleapis.com'
+      - 'antigravity-pa.googleapis.com'
+      - '+.antigravity-unleash.goog'
+      - 'cloudcode-pa.googleapis.com'
+      - 'daily-cloudcode-pa.googleapis.com'
+      - 'cloudaicompanion.googleapis.com'
+      - '+.aicode.googleapis.com'                  # Android Studio 里的 Gemini
+      - '+.aida.googleapis.com'
+      # xAI / Grok
+      - '+.x.ai'
+      - '+.grok.com'
+      - '+.grok.x.com'
+      - '+.grokipedia.com'
+      # Perplexity / Poe / You / Duck
+      - '+.perplexity.ai'
+      - '+.perplexity.com'
+      - '+.pplx.ai'
+      - '+.poe.com'
+      - '+.poecdn.net'
+      - '+.you.com'
+      - '+.duck.ai'
+      # Mistral / Cohere / Groq / Cerebras / OpenRouter / Together / Fireworks
+      - '+.mistral.ai'
+      - '+.cohere.ai'
+      - '+.cohere.com'
+      - '+.groq.com'
+      - '+.cerebras.ai'
+      - '+.openrouter.ai'
+      - '+.together.xyz'
+      - '+.fireworks.ai'
+      - '+.deepinfra.com'
+      - '+.novita.ai'
+      - '+.chutes.ai'
+      # HuggingFace / Replicate
+      - '+.huggingface.co'
+      - '+.hf.co'
+      - '+.hf.space'
+      - '+.replicate.com'
+      - '+.replicate.delivery'
+      # AI 编程助手：Cursor / Windsurf / Copilot / Devin / CodeRabbit / Qoder
+      - '+.cursor.com'
+      - '+.cursor.sh'
+      - '+.cursorapi.com'
+      - '+.cursor-cdn.com'
+      - '+.codeium.com'
+      - '+.codeiumdata.com'
+      - '+.windsurf.com'
+      - '+.windsurf.build'
+      - '+.copilot.com'
+      - '+.copilot.microsoft.com'
+      - '+.copilot.cloud.microsoft'
+      - '+.copilot-stg.com'
+      - '+.githubcopilot.com'
+      - '+.copilot-proxy.githubusercontent.com'
+      - '+.copilot-workspace.githubnext.com'
+      - '+.devin.ai'
+      - '+.coderabbit.ai'
+      - '+.qoder.com'
+      - '+.kiro.dev'
+      - '+.deepwiki.com'
+      - '+.deepwiki.org'
+      # AI 绘画 / 视频 / 语音 / 音乐
+      - '+.midjourney.com'
+      - '+.stability.ai'
+      - '+.leonardo.ai'
+      - '+.ideogram.ai'
+      - '+.runwayml.com'
+      - '+.pika.art'
+      - '+.lumalabs.ai'
+      - '+.elevenlabs.io'
+      - '+.elevenlabs.com'
+      - '+.suno.com'
+      - '+.udio.com'
+      - '+.openart.ai'
+      - '+.novelai.net'
+      - '+.dreamgen.com'
+      - '+.lovart.ai'
+      - '+.tripo3d.ai'
+      - '+.jasper.ai'
+      - '+.clipdrop.co'
+      - '+.h2o.ai'
+      # 其他 AI 平台 / 客户端 / 浏览器
+      - '+.meta.ai'
+      - '+.pi.ai'
+      - '+.inflection.ai'
+      - '+.ai.com'
+      - '+.grok.ai'
+      - '+.manus.im'
+      - '+.manuscdn.com'
+      - '+.anythingllm.com'
+      - '+.lmstudio.ai'
+      - '+.ollama.com'
+      - '+.dify.ai'
+      - '+.langchain.com'
+      - '+.crewai.com'
+      - '+.openclaw.ai'
+      - '+.arena.ai'
+      - '+.sider.ai'
+      - '+.notegpt.io'
+      - '+.talkai.info'
+      - '+.diabrowser.com'
+      - '+.plannotator.ai'
+      - '+.spicywriter.com'
+      - '+.youmind.ai'
+      - '+.youmind.com'
+      - '+.grazie.ai'
+      - '+.moonshot.ai'
+      - '+.kimi.ai'
+      - '+.minimax.io'
+      - '+.comfy.org'
+      - '+.liveperson.net'
+      - '+.lpsnmedia.net'
+      # Bing / Copilot、ChatGPT / Claude 语音
+      - '+.bing.com'
+      - '+.livekit.cloud'
+
+  # 国内 AI 服务：直连
+  ai_domestic:
+    type: inline
+    behavior: domain
+    payload:
+      # 智谱 ChatGLM / 清言
+      - '+.zhipuai.cn'
+      - '+.chatglm.cn'
+      - '+.chatglm.com'
+      - '+.bigmodel.cn'
+      # 字节 豆包 / 即梦 / 扣子 / 火山方舟 / Trae
+      - '+.doubao.com'
+      - '+.jimeng.jianying.com'
+      - '+.coze.cn'
+      - '+.coze.com'
+      - '+.volces.com'
+      - '+.volcengine.com'
+      - '+.trae.cn'
+      - '+.trae.com.cn'
+      # 阿里 通义千问 / 百炼 / 夸克
+      - '+.tongyi.com'
+      - '+.tongyi.aliyun.com'
+      - '+.qwen.ai'
+      - '+.dashscope.aliyuncs.com'
+      - '+.aliyuncs.com'
+      - '+.quark.cn'
+      # 百度 文心一言 / 飞桨
+      - '+.yiyan.baidu.com'
+      - '+.wenxin.baidu.com'
+      - '+.ernie.baidu.com'
+      - '+.paddlepaddle.org.cn'
+      # 腾讯 元宝 / 混元
+      - '+.yuanbao.tencent.com'
+      - '+.hunyuan.tencent.com'
+      - '+.hunyuan.cloud.tencent.com'
+      # 讯飞星火
+      - '+.xfyun.cn'
+      - '+.spark.xfyun.cn'
+      # 商汤 商量 / 秒画
+      - '+.sensetime.com'
+      - '+.sensechat.com'
+      - '+.sensecore.com'
+      - '+.miaohua.sensetime.com'
+      # 月之暗面 Kimi 国内站
+      - '+.moonshot.cn'
+      - '+.kimi.moonshot.cn'
+      # MiniMax 海螺 / 零一万物 / 百川 / 阶跃星辰
+      - '+.minimaxi.com'
+      - '+.hailuoai.com'
+      - '+.01.ai'
+      - '+.lingyiwanwu.com'
+      - '+.baichuan-ai.com'
+      - '+.baichuan-ai.cn'
+      - '+.stepfun.com'
+      # DeepSeek（官网、API、控制台）
+      - '+.deepseek.com'
+      # 开源模型社区 / 镜像站
+      - '+.modelscope.cn'
+      - '+.shengsuanyun.com'
+      - '+.hf-mirror.com'
+
+rules:
+  # ① 局域网 / 私有地址 / Tailscale：直连
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve     # CGNAT 段，Tailscale 节点地址
+  - RULE-SET,tailscale,DIRECT
+  - RULE-SET,private,DIRECT
+
+  # ② 广告：拦截
+  - RULE-SET,ads,REJECT
+
+  # ③ AI 客户端程序：整个程序的 TCP + UDP（包括语音通话的媒体流）都走「🤖 AI」
+  - PROCESS-NAME,ChatGPT,🤖 AI                           # macOS ChatGPT
+  - PROCESS-NAME,ChatGPT.exe,🤖 AI                       # Windows ChatGPT
+  - PROCESS-NAME,Claude,🤖 AI                            # macOS Claude
+  - PROCESS-NAME,Claude Helper,🤖 AI                     # macOS Claude 的网络子进程
+  - PROCESS-NAME,Claude Helper (Renderer),🤖 AI          # macOS Claude 的页面进程
+  - PROCESS-NAME,claude.exe,🤖 AI                        # Windows Claude
+  - PROCESS-NAME,com.openai.chatgpt,🤖 AI                # 安卓 ChatGPT
+  - PROCESS-NAME,com.anthropic.claude,🤖 AI              # 安卓 Claude
+  - PROCESS-NAME,com.google.android.apps.bard,🤖 AI      # 安卓 Gemini
+  - PROCESS-NAME,Antigravity,🤖 AI                       # macOS Antigravity
+  - PROCESS-NAME,Antigravity Helper,🤖 AI                # macOS Antigravity 的网络子进程
+  - PROCESS-NAME,Antigravity Helper (Renderer),🤖 AI
+  - PROCESS-NAME,Antigravity Helper (Plugin),🤖 AI       # 扩展宿主
+  - PROCESS-NAME,Antigravity.exe,🤖 AI                   # Windows Antigravity
+  - PROCESS-NAME,language_server_macos_arm,🤖 AI         # Antigravity 的 Agent 后台进程
+  - PROCESS-NAME,language_server_macos_x64,🤖 AI
+  - PROCESS-NAME,language_server_windows_x64.exe,🤖 AI
+
+  # ④ WebRTC 防泄露：泄露检测站点和 STUN/TURN 必须排在国内规则前面走代理。
+  #    国内 STUN（如 stun.miwifi.com）在 cn 规则集里，被判成 DIRECT 后浏览器会从本地网络直连，真实 IP 就暴露了。
+  - DOMAIN-SUFFIX,browserleaks.com,节点选择
+  - DOMAIN-SUFFIX,browserleaks.org,节点选择
+  - DOMAIN-SUFFIX,browserleaks.net,节点选择
+  - DOMAIN-SUFFIX,ipleak.net,节点选择
+  - DOMAIN-SUFFIX,dnsleaktest.com,节点选择
+  - DOMAIN-SUFFIX,whatismyipaddress.com,节点选择
+  - DOMAIN-SUFFIX,ip.sb,节点选择
+  - DOMAIN-KEYWORD,stun,节点选择
+  - DOMAIN-KEYWORD,turn,节点选择
+  - AND,((NETWORK,UDP),(DST-PORT,3478)),节点选择
+  - AND,((NETWORK,UDP),(DST-PORT,5349)),节点选择
+  - AND,((NETWORK,UDP),(DST-PORT,19302)),节点选择
+
+  # ⑤ 国内 AI：直连
+  - RULE-SET,ai_domestic,DIRECT
+  - DOMAIN-SUFFIX,ai.cn,DIRECT          # 国内 .ai.cn 域
+  - DOMAIN-KEYWORD,-ai.cn,DIRECT        # 国内 xx-ai.cn 域
+  - DOMAIN-KEYWORD,ai.com.cn,DIRECT     # 国内 .ai.com.cn 域
+  - DOMAIN-KEYWORD,deepseek,DIRECT      # DeepSeek 其余子域
+
+  # ⑥ 国外 AI：走「🤖 AI」（排在国内规则集前面，被误收进国内名单的 AI 域名也不会直连）
+  - RULE-SET,ai_foreign,🤖 AI
+  - RULE-SET,ai,🤖 AI
+
+  # ⑦ 国外网站：走代理
+  - RULE-SET,global,节点选择
+
+  # ⑧ 国内网站、国内 IP：直连
+  - RULE-SET,cn,DIRECT
+  - RULE-SET,telegram_ip,节点选择,no-resolve
+  - GEOIP,private,DIRECT,no-resolve
+  - RULE-SET,cn_ip,DIRECT
+
+  # ⑨ 其余流量：走代理
+  - MATCH,节点选择

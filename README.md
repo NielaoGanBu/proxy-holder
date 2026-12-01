@@ -209,6 +209,17 @@ Babel Host 客户端（Android / Windows / macOS，基于 FlClash，代码在单
 
 规则从上往下匹配，命中第一条就停止。
 
+### 普通用户的默认规则
+
+内置默认规则在 `app/default_override.yaml`（「系统设置」里没有保存默认规则时使用）：
+
+- 局域网、Tailscale、国内网站、国内 IP、国内 AI（智谱、豆包、通义、Kimi、DeepSeek 等）直连；
+- 国外 AI（ChatGPT / Claude / Gemini 等，域名名单和管理员示例相同）及 AI 客户端进程走 `🤖 AI`；
+- 国外网站和其余流量走 `节点选择`，STUN / TURN 和泄露检测站点也走代理，防止 WebRTC 泄露；
+- `🤖 AI` 默认跟随 `节点选择`，可以在客户端里单独切到某个节点（例如不用香港节点跑 AI）。
+
+不经住宅 IP，也不依赖链式代理，适合所有普通用户。
+
 ### 示例：AI 走住宅 IP + 防 WebRTC 泄露
 
 `examples/ai-residential-override.yaml` 是一份完整示例：
