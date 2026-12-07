@@ -3,6 +3,7 @@
 # 分流总览（按顺序匹配，命中即停）
 #   1. 局域网 / 私有地址 / Tailscale                        → DIRECT 直连
 #   2. 广告                                                  → REJECT 拦截
+#   2-1. B 站 App（含 P2P 加速的 STUN / UDP）                → DIRECT 直连
 #   3. AI 客户端程序（ChatGPT / Claude / Gemini / Antigravity） → 🤖 AI
 #   4. 泄露检测站点、STUN/TURN（WebRTC 防泄露）              → 节点选择
 #   5. 国内 AI（智谱、豆包、通义、Kimi、DeepSeek…）           → DIRECT 直连
@@ -333,6 +334,14 @@ rules:
   # ② 广告：拦截
   - RULE-SET,ads,REJECT
 
+  # ②-1 B 站 App：整个程序直连，排在 STUN 规则前面。
+  #    B 站播放视频时用 STUN（stun.chat.bilibili.com、UDP 3478）给 P2P 加速打洞，
+  #    被下面的 WebRTC 防泄露规则送进代理后，B 站以为自己在国外，P2P 失败、反复回源，
+  #    表现为卡顿、代理流量变多。按程序名匹配只影响 B 站 App，浏览器照旧防泄露。
+  - PROCESS-NAME,tv.danmaku.bili,DIRECT         # 安卓 B 站
+  - PROCESS-NAME,com.bilibili.app.blue,DIRECT   # 安卓 B 站概念版
+  - PROCESS-NAME,tv.danmaku.bilibilihd,DIRECT   # 安卓 B 站 HD
+
   # ③ AI 客户端程序：整个程序的 TCP + UDP（包括语音通话的媒体流）都走「🤖 AI」
   - PROCESS-NAME,ChatGPT,🤖 AI                           # macOS ChatGPT
   - PROCESS-NAME,ChatGPT.exe,🤖 AI                       # Windows ChatGPT
@@ -382,6 +391,7 @@ rules:
   - RULE-SET,global,节点选择
 
   # ⑧ 国内网站、国内 IP：直连
+  - DOMAIN-SUFFIX,szbdyd.com,DIRECT    # B 站 P2P 加速节点（PCDN），不在国内规则集里
   - RULE-SET,cn,DIRECT
   - RULE-SET,telegram_ip,节点选择,no-resolve
   - GEOIP,private,DIRECT,no-resolve

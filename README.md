@@ -216,6 +216,7 @@ Babel Host 客户端（Android / Windows / macOS，基于 FlClash，代码在单
 - 局域网、Tailscale、国内网站、国内 IP、国内 AI（智谱、豆包、通义、Kimi、DeepSeek 等）直连；
 - 国外 AI（ChatGPT / Claude / Gemini 等，域名名单和管理员示例相同）及 AI 客户端进程走 `🤖 AI`；
 - 国外网站和其余流量走 `节点选择`，STUN / TURN 和泄露检测站点也走代理，防止 WebRTC 泄露；
+- B 站 App（安卓，按程序名匹配）整个直连，排在 STUN 规则前面：它的 P2P 加速要用 STUN，走代理会卡顿、多耗代理流量；
 - `🤖 AI` 默认跟随 `节点选择`，可以在客户端里单独切到某个节点（例如不用香港节点跑 AI）。
 
 不经住宅 IP，也不依赖链式代理，适合所有普通用户。
@@ -226,6 +227,7 @@ Babel Host 客户端（Android / Windows / macOS，基于 FlClash，代码在单
 
 - 国外 AI（ChatGPT / Claude / Gemini 等）及 AI 客户端进程走住宅 IP；
 - 国内网站和国内 AI 直连；
+- B 站 App 整个直连（同普通用户的默认规则）；
 - STUN / TURN、其余 UDP 和其余流量统一走 `🌐 出口`（默认就是前置中转），网页和 WebRTC 看到同一个出口 IP；
 - 落地机（勾选「经前置中转连接」、不勾「专用节点」的来源）可以在「🌐 出口」里手动选。
 

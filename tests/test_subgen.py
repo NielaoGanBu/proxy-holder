@@ -158,6 +158,17 @@ def test_default_rules_send_webrtc_through_the_proxy_before_domestic_rules():
     assert rules.index("RULE-SET,private,DIRECT") < rules.index("DOMAIN-KEYWORD,stun,节点选择")
 
 
+def test_bilibili_app_goes_direct_before_the_webrtc_rules():
+    # its P2P acceleration uses STUN; proxied, it stalls and burns proxy traffic
+    example = os.path.join(os.path.dirname(__file__), "..", "examples", "ai-residential-override.yaml")
+    with open(example, encoding="utf-8") as f:
+        admin = build_landing(f.read())["rules"]
+    for rules, stun in ((build(subgen.DEFAULT_OVERRIDE)["rules"], "DOMAIN-KEYWORD,stun,节点选择"),
+                        (admin, f"DOMAIN-KEYWORD,stun,{subgen.EXIT_GROUP}")):
+        assert rules.index("PROCESS-NAME,tv.danmaku.bili,DIRECT") < rules.index(stun)
+        assert rules.index("DOMAIN-SUFFIX,szbdyd.com,DIRECT") < rules.index("RULE-SET,cn,DIRECT")
+
+
 def test_default_rules_send_ai_to_its_own_group_and_china_direct():
     cfg = build(subgen.DEFAULT_OVERRIDE)
     rules, g = cfg["rules"], groups(cfg)
