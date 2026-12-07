@@ -1,6 +1,7 @@
 # ================================================================
 # 分流总览（按顺序匹配，命中即停）
 #   1. 局域网 / 私有地址 / Tailscale / 自建服务器           → DIRECT 直连
+#   1-1. B 站 App（含 P2P 加速的 STUN / UDP）               → DIRECT 直连
 #   2. AI 客户端程序（ChatGPT / Claude / Gemini / Antigravity）的全部 TCP+UDP → 🏠 静态住宅IP
 #   3. 泄露检测站点、STUN/TURN（WebRTC 防泄露）              → 🌐 出口
 #   4. DeepSeek API / 控制台                                → 🏠 静态住宅IP
@@ -316,6 +317,14 @@ rules:
   - IP-CIDR,203.0.113.10/32,DIRECT,no-resolve      # 你的 VPS（改成自己的 IP）
   - IP-CIDR,198.51.100.20/32,DIRECT,no-resolve     # 你的另一台服务器（可删）
 
+  # ①-1 B 站 App：整个程序直连，排在 STUN 规则前面。
+  #    B 站播放视频时用 STUN（stun.chat.bilibili.com、UDP 3478）给 P2P 加速打洞，
+  #    被下面的 WebRTC 防泄露规则送进代理后，B 站以为自己在国外，P2P 失败、反复回源，
+  #    表现为卡顿、代理流量变多。按程序名匹配只影响 B 站 App，浏览器照旧防泄露。
+  - PROCESS-NAME,tv.danmaku.bili,DIRECT         # 安卓 B 站
+  - PROCESS-NAME,com.bilibili.app.blue,DIRECT   # 安卓 B 站概念版
+  - PROCESS-NAME,tv.danmaku.bilibilihd,DIRECT   # 安卓 B 站 HD
+
   # ② AI 客户端程序：整个程序的 TCP + UDP（包括语音通话的媒体流）都走住宅 IP
   - PROCESS-NAME,ChatGPT,🏠 静态住宅IP                  # macOS ChatGPT
   - PROCESS-NAME,ChatGPT.exe,🏠 静态住宅IP              # Windows ChatGPT
@@ -362,6 +371,7 @@ rules:
   - DOMAIN-SUFFIX,platform.deepseek.com,🏠 静态住宅IP
 
   # ⑤ 国内网站、国内 AI：直连
+  - DOMAIN-SUFFIX,szbdyd.com,DIRECT    # B 站 P2P 加速节点（PCDN），不在国内规则集里
   - RULE-SET,cn,DIRECT
   - RULE-SET,ai_domestic,DIRECT
   - DOMAIN-SUFFIX,ai.cn,DIRECT          # 国内 .ai.cn 域
@@ -439,5 +449,6 @@ dns:
   # 国内域名、国内 AI、Tailscale 用国内 DNS
   nameserver-policy:
     'rule-set:cn':          [223.5.5.5, 119.29.29.29, 'https://223.5.5.5/dns-query', 'https://doh.pub/dns-query']
+    '+.szbdyd.com':         [223.5.5.5, 119.29.29.29, 'https://223.5.5.5/dns-query', 'https://doh.pub/dns-query']
     'rule-set:ai_domestic': [223.5.5.5, 119.29.29.29, 'https://223.5.5.5/dns-query', 'https://doh.pub/dns-query']
     'rule-set:tailscale':   [223.5.5.5, 119.29.29.29, 'https://223.5.5.5/dns-query', 'https://doh.pub/dns-query']
