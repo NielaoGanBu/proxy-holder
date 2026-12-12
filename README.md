@@ -128,39 +128,40 @@
 
 ## 🏗 系统架构
 
-一个 Python 进程（FastAPI + 后台循环）加一个 SQLite 文件。mihomo 只用来测速，不承载任何用户流量；订阅由网站按每个人的规则即时生成。
-
 ```mermaid
 flowchart TB
     C1["FlClash / Clash Verge Rev<br/>Mihomo Party"]
     C2["Babel Host 客户端"]
-    WEB["浏览器<br/>首页 / · 控制台 /app"]
+    WEB["浏览器 · 首页与控制台"]
 
-    CF["Cloudflare<br/>Full (strict) + AOP"]
+    CF["Cloudflare"]
 
     subgraph Origin["源站"]
-        NGX["nginx :443<br/>固定 Host · 取 CF-Connecting-IP"]
-        APP["Babel Host · FastAPI<br/>127.0.0.1:8100"]
-        LOOP["后台循环 engine.py<br/>拉取来源 · 测速 · 告警"]
-        DB[("SQLite · subhub.db")]
+        APP["nginx → Babel Host<br/>FastAPI :8100"]
+        LOOP["后台循环<br/>engine.py"]
+        DB[("SQLite")]
     end
 
-    SRC["机场订阅 / 节点链接"]
-    M1["mihomo 主测速点"]
-    M2["mihomo 备用测速点（可选）"]
-    SMTP["SMTP 邮件"]
+    SRC["机场订阅<br/>节点链接"]
+    M1["mihomo<br/>主测速点"]
+    M2["mihomo<br/>备用测速点"]
+    SMTP["SMTP"]
 
-    C1 -- "GET /s/{token}" --> CF
+    C1 -- "/s/{token}" --> CF
     C2 -- "/api/client/*" --> CF
     WEB --> CF
-    CF --> NGX --> APP
+    CF --> APP
     APP <--> DB
     LOOP <--> DB
-    LOOP -- "拉取订阅" --> SRC
-    LOOP -- "下发配置 · 测延迟" --> M1
-    LOOP -. "同上" .-> M2
-    LOOP -- "离线 / 恢复" --> SMTP
+    LOOP -- "拉取" --> SRC
+    LOOP -- "下发配置 · 测速" --> M1
+    LOOP -. "可选" .-> M2
+    LOOP -- "告警" --> SMTP
 ```
+
+- **nginx** 只监听 443，固定 Host，从 `CF-Connecting-IP` 取客户端真实 IP；防火墙只放行 Cloudflare，且要求 Cloudflare 的客户端证书（AOP）。
+- **Babel Host** 是一个 Python 进程：FastAPI 处理网页和订阅请求，同进程里的后台循环负责拉取来源、测速和告警，两者共用一个 SQLite 文件。
+- **mihomo** 只用来测速，不承载任何用户流量；备用测速点可以放在另一台机器上，通过控制 API 接入。
 
 ### 订阅是怎么生成的
 
