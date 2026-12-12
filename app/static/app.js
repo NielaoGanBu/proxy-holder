@@ -770,7 +770,7 @@ async function sourcesView(view, own) {
     const el = h("div", { class: "via", style: "display:grid;gap:8px" },
       h("div", null, "第一跳（可选）", h("p", { class: "hint" },
         "单独指定这个来源先经哪些节点连接，不影响「✈️ 前置中转」本身。按顺序尝试，前面的不可用时自动换下一个，都不可用时退回「✈️ 前置中转」。客户端里显示为「🔗 … 前置」组，也能手动切换。")),
-      sel, h("div", { class: "hint", style: "margin:0" }, "点击添加（延迟是上海测速点的结果）："), pool);
+      sel, h("div", { class: "hint", style: "margin:0" }, nodeData.checker ? `点击添加（延迟是「${nodeData.checker}」测速点的结果）：` : "点击添加："), pool);
     el.read = () => picked.slice();
     return el;
   }

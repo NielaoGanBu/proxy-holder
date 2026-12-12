@@ -11,3 +11,9 @@ local/
 CLAUDE.local.md
 .claude/settings.local.json
 .pytest_cache/
+# 本地工具和设计工具的缓存、截图（launch.json 里可能有 SSH 隧道等本机配置）
+.claude/worktrees/
+.claude/launch.json
+.impeccable/
+.oil-ui/
+.taste-skill/
