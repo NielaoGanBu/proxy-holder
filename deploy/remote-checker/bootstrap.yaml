@@ -1,0 +1,8 @@
+mode: rule
+log-level: warning
+allow-lan: false
+external-controller: 127.0.0.1:19097
+secret: "REPLACE_WITH_SITE_MIHOMO_SECRET"
+proxies: []
+proxy-groups: [{name: __SUBHUB_ALL__, type: select, proxies: [DIRECT]}]
+rules: ["MATCH,DIRECT"]
