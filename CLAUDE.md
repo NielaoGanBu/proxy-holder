@@ -5,16 +5,17 @@
 
 ## 工作流（必须遵守）
 
-- **改代码一律走 PR**：从最新 `main` 开分支（`feat/…`、`fix/…`、`chore/…`）→ 提交 → `gh pr create` → CI 通过后由用户合并。不要直接推 `main`。
+- **改代码一律走 PR**：从最新 `main` 开分支（`feat/…`、`fix/…`、`chore/…`）→ 提交 → `gh pr create` → CI 通过后由用户合并。`main` 有分支保护（必须走 PR、`test` 检查必须通过、对管理员同样生效、禁止强推和删除），直接推会被拒绝。
 - **发布只走 GitHub Actions**：合并到 `main` 后，`.github/workflows/deploy.yml` 自动跑测试并通过 SSH 发布到服务器（只在 `app/**`、`requirements.txt`、`deploy/remote-deploy.sh`、`deploy.yml` 变动时触发；也可在 Actions 页手动 `workflow_dispatch`）。
   不要再手动 rsync 代码到服务器，除非线上故障需要紧急处理且用户同意。
 - 发布流程：`remote-deploy.sh prepare` 快照当前版本 → rsync `app/` → `activate` 装依赖、`py_compile`、重启 `subhub`、健康检查；失败自动回滚到快照。
 - 发布只覆盖 `/opt/subhub/app` 和 `requirements.txt`。nginx、systemd 单元、证书、防火墙、mihomo 二进制、数据库不在发布范围，需要改时在 PR 描述里写清楚手动步骤并征得用户同意后用管理员 SSH 处理。
 - 线上站点在 Cloudflare 后面，用来隐藏源站 IP（做法见 README「放在 Cloudflare 后面」）。不要在仓库、页面、订阅内容或邮件里写出源站 IP，也不要让订阅站和节点共用服务器或域名。应用拿到的 Host 由 nginx 固定，客户端 IP 来自 `CF-Connecting-IP`。
 
-## 脱敏规则（仓库是私有的，但仍按可公开的标准维护）
+## 脱敏规则（仓库是公开的，MIT 协议）
 
 - 仓库里不能出现真实域名、服务器 IP、节点凭据、订阅 token、邮箱、SMTP 授权码。用 `example.com`、`203.0.113.x` / `198.51.100.x` 之类的占位符。
+- PR 标题和描述、提交信息、Actions 日志同样公开：不写云厂商、机房、主机名、真实节点名、账号名；验证步骤写「源站」「测速点」「节点 A」这类说法。GitHub 会保留描述的编辑历史，写错了改完还要删旧版本。
 - 真实配置放在 `local/`（已 gitignore）：`local/admin-rules.yaml` 是管理员账号线上规则的副本，`local/nginx-subhub.live.conf` 是线上 nginx 配置。
 - CI 会用 `SENSITIVE_STRINGS` secret 扫描私有字符串，命中即失败。
 
