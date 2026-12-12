@@ -40,7 +40,7 @@
 | `app/db.py` | SQLite 存储与简单迁移 |
 | `app/mailer.py` | SMTP 发信 |
 | `app/manage.py` | 命令行创建 / 重置管理员 |
-| `app/static/` | 原生 JS 前端，无构建步骤。`/` 是展示首页（动效用 `vendor/` 里固定版本的 GSAP，不依赖外部 CDN），控制台在 `/app` |
+| `app/static/` | 原生 JS 前端，无构建步骤。`/` 是展示首页（动效用 `vendor/` 里固定版本的 GSAP，不依赖外部 CDN；GSAP 有自己的授权，见文末「许可」），控制台在 `/app` |
 | `deploy/` | systemd 单元、nginx 配置、Cloudflare 脚本、发布脚本 |
 | `examples/` | 覆写示例 |
 | `tests/` | pytest |
@@ -285,3 +285,10 @@ SUBHUB_DB=/tmp/subhub-dev.db SUBHUB_NO_LOOP=1 SUBHUB_MIHOMO_API=http://127.0.0.1
 - 数据库（含节点凭据和 SMTP 授权码）以 `600` 权限放在 `/opt/subhub/data`，服务以无登录权限的 `subhub` 用户运行。
 - 不要在仓库、页面、订阅内容或邮件里写出源站 IP。
 - 测速延迟是服务器到节点的结果，不代表你本地到节点的延迟。
+
+## 许可
+
+本项目的代码以 [MIT 协议](LICENSE) 开源。随仓库分发的第三方文件保留各自的授权，不受 MIT 协议覆盖：
+
+- `app/static/vendor/gsap.min.js`、`ScrollTrigger.min.js`：GSAP 3.12.5，按 GreenSock 的 [Standard License](https://gsap.com/community/standard-license/) 免费使用和分发。
+- `app/static/fonts/noto-serif-sc-black.woff2`：思源宋体（Noto Serif SC）的子集，SIL Open Font License 1.1，全文见 `app/static/fonts/OFL.txt`。
