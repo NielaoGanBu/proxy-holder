@@ -132,41 +132,34 @@
 
 ```mermaid
 flowchart TB
-    subgraph Clients["客户端"]
-        direction LR
-        C1["FlClash / Clash Verge Rev<br/>Mihomo Party"]
-        C2["Babel Host 客户端"]
-        WEB["浏览器<br/>首页 / · 控制台 /app"]
-    end
+    C1["FlClash / Clash Verge Rev<br/>Mihomo Party"]
+    C2["Babel Host 客户端"]
+    WEB["浏览器<br/>首页 / · 控制台 /app"]
 
     CF["Cloudflare<br/>Full (strict) + AOP"]
 
     subgraph Origin["源站"]
-        direction LR
         NGX["nginx :443<br/>固定 Host · 取 CF-Connecting-IP"]
-        APP["Babel Host<br/>FastAPI · 127.0.0.1:8100"]
-        DB[("SQLite<br/>subhub.db")]
+        APP["Babel Host · FastAPI<br/>127.0.0.1:8100"]
         LOOP["后台循环 engine.py<br/>拉取来源 · 测速 · 告警"]
+        DB[("SQLite · subhub.db")]
     end
 
-    subgraph External["外部服务"]
-        direction LR
-        SRC["机场订阅 / 节点链接"]
-        M1["mihomo 主测速点"]
-        M2["mihomo 备用测速点（可选）"]
-        SMTP["SMTP"]
-    end
+    SRC["机场订阅 / 节点链接"]
+    M1["mihomo 主测速点"]
+    M2["mihomo 备用测速点（可选）"]
+    SMTP["SMTP 邮件"]
 
     C1 -- "GET /s/{token}" --> CF
     C2 -- "/api/client/*" --> CF
     WEB --> CF
     CF --> NGX --> APP
     APP <--> DB
-    DB <--> LOOP
+    LOOP <--> DB
     LOOP -- "拉取订阅" --> SRC
-    LOOP -- "下发配置 / 测延迟" --> M1
+    LOOP -- "下发配置 · 测延迟" --> M1
     LOOP -. "同上" .-> M2
-    LOOP -- "离线 / 恢复邮件" --> SMTP
+    LOOP -- "离线 / 恢复" --> SMTP
 ```
 
 ### 订阅是怎么生成的
