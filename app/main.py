@@ -403,34 +403,51 @@ async def client_profile(request: Request, ud=Depends(client_device)):
 
 CLIENT_DELAY_MAX_NAMES = 500
 CLIENT_DELAY_FRESH = 15
-_client_delay = {"at": 0.0, "tested": frozenset(), "results": {}}
+_client_delay = {"revision": None, "results": {}}
 _client_delay_lock = asyncio.Lock()
+
+
+def _granted_names(u, names):
+    if u["is_admin"]:
+        return names
+    # Only granted shared nodes: a private node can have the same name as a forbidden one.
+    ok = engine.granted_filter(u["id"])
+    mine = {p["name"] for k, sid, p in engine.current_nodes() if ok(k, sid)}
+    return [n for n in names if n in mine]
 
 
 @app.post("/api/client/delay")
 async def client_delay(body: dict, ud=Depends(client_device)):
-    """The app's latency test, run from the server's checkers instead of the phone.
-
-    One test runs at a time, and a result less than CLIENT_DELAY_FRESH seconds old that covers the
-    asked nodes is reused, so many users pressing the button cost one round on the checkers."""
+    """Serialize checker work and reuse each node's (possibly failed) measurement independently."""
     names = body.get("names")
     if not isinstance(names, list) or len(names) > CLIENT_DELAY_MAX_NAMES:
         raise HTTPException(400, f"names 必须是不超过 {CLIENT_DELAY_MAX_NAMES} 项的列表")
     names = list(dict.fromkeys(_clip(n, 200) for n in names if isinstance(n, str) and n.strip()))
-    u = ud[0]
-    if not u["is_admin"]:
-        # only the shared nodes granted to this account: never test (or reveal) the others, and a node of
-        # the user's own that happens to share a name with one of them is left for the app to test itself
-        ok = engine.granted_filter(u["id"])
-        mine = {p["name"] for k, sid, p in engine.current_nodes() if ok(k, sid)}
-        names = [n for n in names if n in mine]
     async with _client_delay_lock:
-        cache = _client_delay
-        if time.time() - cache["at"] > CLIENT_DELAY_FRESH or not set(names) <= cache["tested"]:
-            results = await engine.delay_for_client(names, db.get_int("test_timeout", 5000))
-            cache.update(at=time.time(), tested=frozenset(names), results=results)
-        results = cache["results"]
-    return {"delays": {n: results[n] for n in names if n in results}}
+        names = _granted_names(ud[0], names)
+        revision = engine.checker_revision()
+        if not names or revision is None:
+            return {"delays": {}}
+        timeout = db.get_int("test_timeout", 5000)
+        if _client_delay["revision"] != (revision, timeout):
+            _client_delay.update(revision=(revision, timeout), results={})
+        cache = _client_delay["results"]
+        cutoff = time.monotonic() - CLIENT_DELAY_FRESH
+        # Ordered by completion time, so pruning need not scan the whole cache.
+        while cache and next(iter(cache.values()))[0] < cutoff:
+            del cache[next(iter(cache))]
+        missing = [n for n in names if n not in cache]
+        if missing:
+            results = await engine.delay_for_client(missing, timeout)
+            if revision != engine.checker_revision():
+                return {"delays": {}}
+            now = time.monotonic()
+            cache.update({n: (now, results.get(n)) for n in missing})
+            names = _granted_names(ud[0], names)  # permissions may have changed while awaiting results
+        delays = {n: cache[n][1] for n in names if cache[n][1] is not None}
+        while len(cache) > CLIENT_DELAY_MAX_NAMES * 4:
+            del cache[next(iter(cache))]
+        return {"delays": delays}
 
 
 @app.post("/api/client/logout")
@@ -529,9 +546,9 @@ async def order_nodes(body: dict, u=Depends(admin_user)):
     keys = body.get("keys")
     if not isinstance(keys, list) or len(keys) > 5000 or not all(isinstance(k, str) for k in keys):
         raise HTTPException(400, "顺序数据无效")
-    db.x("delete from node_order")  # an empty list restores the default order
-    for i, k in enumerate(dict.fromkeys(keys)):
-        db.x("insert into node_order(key,pos) values(?,?)", (k, i))
+    rows = [(k, i) for i, k in enumerate(dict.fromkeys(keys))]
+    db.batch(("delete from node_order", [()]),  # an empty list restores the default order
+             ("insert into node_order(key,pos) values(?,?)", rows))
     await engine.sync_mihomo()
     return {"ok": True}
 
@@ -587,8 +604,12 @@ def effective_override(u):
 
 def build_for(override_text, u=None, hide_offline=None):
     """The subscription config for account `u`; without `u`, for the whole shared pool (admin tooling)."""
-    ov = subgen.parse_override(override_text)
     nodes = engine.nodes_for(u) if u is not None else engine.current_nodes()
+    return _build_from_nodes(override_text, nodes, hide_offline)
+
+
+def _build_from_nodes(override_text, nodes, hide_offline=None):
+    ov = subgen.parse_override(override_text)
     if hide_offline is None:
         hide_offline = db.get_setting("hide_offline") == "1"
     if hide_offline:
@@ -647,18 +668,19 @@ async def subscription(token: str):
     u = db.one("select * from users where token=?", (token,))
     if not u or not u["enabled"]:
         raise HTTPException(404, "Not Found")
-    text = effective_override(u)
+    # Count the account's full snapshot, before offline filtering or overrides alter the output.
+    nodes = engine.nodes_for(u)
     try:
-        cfg = build_for(text, u)
+        cfg = _build_from_nodes(effective_override(u), nodes)
     except subgen.OverrideError:
-        cfg = build_for(subgen.DEFAULT_OVERRIDE, u)
+        cfg = _build_from_nodes(subgen.DEFAULT_OVERRIDE, nodes)
     db.x("update users set last_sub_at=? where id=?", (int(time.time()), u["id"]))
     return PlainTextResponse(subgen.dump(cfg), media_type="text/yaml; charset=utf-8", headers={
         "Content-Disposition": "attachment; filename*=UTF-8''Babel%20Host",
         "Profile-Title": "Babel Host",
         "Profile-Update-Interval": "12",
         "Cache-Control": "no-store",
-        "X-Node-Count": str(len(engine.nodes_for(u))),
+        "X-Node-Count": str(len(nodes)),
     })
 
 
@@ -670,6 +692,8 @@ USER_MAX_SOURCES = 10
 MAX_VIA = 10
 
 def _source_out(s):
+    if s is None:  # deleted while a refresh was awaiting I/O
+        raise HTTPException(404, "不存在")
     return {"id": s["id"], "name": s["name"], "kind": s["kind"], "url": s["url"], "content": s["content"],
             "exclude": s["exclude"], "enabled": s["enabled"], "chain": s["chain"], "exclusive": s["exclusive"],
             "admin_only": s["admin_only"], "via": db.loads(s["via"], []), "count": len(db.loads(s["proxies"], [])),
@@ -882,9 +906,9 @@ async def set_grants(uid: int, body: dict, u=Depends(admin_user)):
     for sid, _ in rows:
         if shared[sid]["admin_only"]:
             raise HTTPException(400, f"「{shared[sid]['name']}」仅限管理员使用，不能分配给其他用户")
-    db.x("delete from node_grants where user_id=?", (uid,))
-    for sid, k in rows:
-        db.x("insert or ignore into node_grants(user_id,source_id,node_key) values(?,?,?)", (uid, sid, k))
+    db.batch(("delete from node_grants where user_id=?", [(uid,)]),
+             ("insert or ignore into node_grants(user_id,source_id,node_key) values(?,?,?)",
+              [(uid, sid, k) for sid, k in rows]))
     return {"ok": True, "sources": sum(1 for _, k in rows if not k), "nodes": sum(1 for _, k in rows if k)}
 
 

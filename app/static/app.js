@@ -159,7 +159,7 @@ function highlightYaml(text) {
 }
 
 // ---------- state & routing ----------
-let me = null, refreshTimer = null;
+let me = null, stopNodePoll = null;
 const ROUTES = [
   { id: "nodes", name: "节点状态", group: "工作台", render: viewNodes },
   { id: "sub", name: "我的订阅", group: "工作台", render: viewSub },
@@ -174,7 +174,7 @@ const ROUTES = [
 let shownRoute = null, routeSeq = 0;
 const allowedRoutes = () => ROUTES.filter((r) => me.is_admin ? !r.user : !r.admin);
 function showLogin() {
-  me = null; clearInterval(refreshTimer);
+  me = null; stopNodePoll?.();
   routeSeq++; shownRoute = null; $("#view").replaceChildren();
   $("#app").classList.add("hidden"); showAuthPanel();
 }
@@ -202,7 +202,7 @@ async function boot() {
   route();
 }
 function route() {
-  clearInterval(refreshTimer);
+  stopNodePoll?.();
   const allowed = allowedRoutes();
   const id = location.hash.slice(1) || "nodes";
   const r = allowed.find((x) => x.id === id) || allowed[0];
@@ -376,6 +376,7 @@ $("#logout-m").addEventListener("click", doLogout);
 
 // ---------- views ----------
 async function viewNodes(view) {
+  const visit = routeSeq;
   let filter = { q: "", src: "", st: "" };
   const statsEl = h("div", { class: "stats" });
   const body = h("tbody");
@@ -392,7 +393,7 @@ async function viewNodes(view) {
   const orderBtn = me.is_admin ? h("button", { class: "btn", onclick: () => orderNodes() }, "调整顺序") : null;
   let data = { nodes: [] };
   if (checkBtn) checkBtn.addEventListener("click", busy(checkBtn, async () => {
-    await api("/api/check", { method: "POST" }); toast("已开始检测，稍后自动刷新"); setTimeout(load, 8000);
+    await api("/api/check", { method: "POST" }); toast("已开始检测，稍后自动刷新"); setTimeout(poll, 8000);
   }));
   view.replaceChildren(
     h("div", { class: "head" },
@@ -468,7 +469,8 @@ async function viewNodes(view) {
       h("td", { class: "hide-sm" }, h("span", { class: "proto-tag" }, n.type)),
       ...(checkerNames().length > 1 ? n.latencies.map(latCell) : [latCell(n.latency)]),
       h("td", { class: "hide-sm" }, spark(n.history)),
-      h("td", { class: "num muted hide-sm", title: fmtTime(n.last_change) }, n.last_change ? ago(n.last_change).replace("前", "") : "—"))));
+      h("td", { class: "num muted hide-sm", title: fmtTime(n.last_change), "data-since": n.last_change },
+        since(n.last_change)))));
   }
   function orderNodes() {
     const items = data.nodes.map((n) => ({ key: n.key, name: n.name, source: n.source }));
@@ -520,23 +522,49 @@ async function viewNodes(view) {
       toast(input.value.trim() ? `已改名为「${r.name}」` : "已恢复原名"); await load();
     });
   }
+  let loading = null, previous = null;
+  function since(ts) { return ts ? ago(ts).replace("前", "") : "—"; }
+  function poll() {
+    if (!document.hidden && !loading && visit === routeSeq) load().catch(() => {});
+  }
   async function load() {
-    data = await api("/api/nodes");
-    drawStats();
-    const srcs = [...new Set(data.nodes.map((n) => n.source))];
-    const cur = srcSel.value;
-    srcSel.replaceChildren(h("option", { value: "" }, "全部来源"), ...srcs.map((s) => h("option", { value: s }, s)));
-    srcSel.value = srcs.includes(cur) ? cur : "";
+    // A save must refresh *after* any in-flight poll; timer/visibility events can just coalesce.
+    while (loading) await loading.catch(() => {});
+    if (visit !== routeSeq) return;
+    loading = api("/api/nodes");
+    try { data = await loading; } finally { loading = null; }
+    if (visit !== routeSeq) return;
     const statusText = (data.running ? "正在检测 · " : "") +
       `上次 ${ago(data.last_round)} · 每 ${Math.round(data.interval / 60)} 分钟` +
       (checkerNames().length > 1 ? ` · 测速点：${data.checkers.join(" / ")}` : "");
     pill.replaceChildren(h("span", { class: "dot", style: `background:${data.running ? "var(--accent)" : "var(--ok)"}` }), statusText);
     metaErr.textContent = (data.mihomo_error && me.is_admin) ? `测速内核错误：${data.mihomo_error}` : "";
+    const snapshot = JSON.stringify([data.nodes, data.checkers, data.checker, data.own_sources]);
+    if (snapshot === previous) {
+      for (const cell of body.querySelectorAll("[data-since]")) {
+        const value = since(Number(cell.dataset.since));
+        if (cell.textContent !== value) cell.textContent = value;
+      }
+      return;
+    }
+    previous = snapshot;
+    drawStats();
+    const srcs = [...new Set(data.nodes.map((n) => n.source))];
+    const cur = srcSel.value;
+    srcSel.replaceChildren(h("option", { value: "" }, "全部来源"), ...srcs.map((s) => h("option", { value: s }, s)));
+    filter.src = srcSel.value = srcs.includes(cur) ? cur : "";
     drawHead();
     draw();
   }
   await load();
-  const timer = refreshTimer = setInterval(() => view.isConnected ? load().catch(() => {}) : clearInterval(timer), 30000);
+  if (visit !== routeSeq) return;
+  const timer = setInterval(poll, 30000);
+  document.addEventListener("visibilitychange", poll);
+  stopNodePoll = () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", poll);
+    stopNodePoll = null;
+  };
 }
 
 async function viewSub(view) {

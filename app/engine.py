@@ -7,13 +7,14 @@ import socket
 import re
 import time
 import urllib.parse as up
+from weakref import WeakValueDictionary
 
 import httpx
-import yaml
 
 import db
 import mailer
 import links
+import subgen
 
 MIHOMO_API = os.environ.get("SUBHUB_MIHOMO_API", "http://127.0.0.1:9097")
 MIHOMO_DIR = os.environ.get("SUBHUB_MIHOMO_DIR", "/opt/subhub/data/mihomo")
@@ -37,9 +38,15 @@ USER_FETCH_MAX_BYTES = 5 * 1024 * 1024
 USER_FETCH_REDIRECTS = 5
 USER_MAX_NODES = 1000
 
+# Bound both scheduled and manual refreshes; at most one active fetch per origin host.
+REFRESH_CONCURRENCY = 4
+_fetch_slots = asyncio.Semaphore(REFRESH_CONCURRENCY)
+_fetch_hosts = WeakValueDictionary()
+_fetch_tasks = {}
 _check_lock = asyncio.Lock()
 _sync_lock = asyncio.Lock()
 _wake = asyncio.Event()
+_config_revision = 0
 state = {"last_round": 0, "last_refresh": 0, "running": False, "mihomo_error": "", "backup_error": "",
          "checker": CHECKERS[0]["label"]}
 
@@ -91,8 +98,35 @@ async def fetch_user_url(url):
     raise ValueError("重定向次数过多")
 
 
+# Only the inputs that affect fetching. A manual edit must win over both late successes and errors.
+_SOURCE_MATCH = "id=? and owner_id=? and enabled=? and kind=? and url=? and content=?"
+_STALE_SOURCE = "来源已更改，已忽略此次更新"
+
+
 async def fetch_source(src):
-    """Fetch/parse one source and store its proxies. Returns (count, error)."""
+    """Share an ongoing refresh only for the very same source and configuration."""
+    version = tuple(src[k] for k in ("id", "owner_id", "enabled", "kind", "url", "content"))
+    task = _fetch_tasks.get(version)
+    if task is None:
+        task = asyncio.create_task(_limited_fetch(src, version))
+        _fetch_tasks[version] = task
+        task.add_done_callback(lambda _: _fetch_tasks.pop(version, None))
+    # Cancelling one caller should not cancel another caller's refresh.
+    return await asyncio.shield(task)
+
+
+async def _limited_fetch(src, version):
+    try:
+        host = httpx.URL(src["url"]).host if src["kind"] == "sub" else ""
+    except (httpx.InvalidURL, ValueError):
+        host = ""  # let the normal fetch record the malformed URL
+    async with _fetch_hosts.setdefault(host, asyncio.Lock()), _fetch_slots:
+        if not db.one("select 1 from sources where " + _SOURCE_MATCH, version):
+            return 0, _STALE_SOURCE
+        return await _fetch_source(src, version)
+
+
+async def _fetch_source(src, version):
     user = bool(src.get("owner_id"))
     try:
         if src["kind"] == "sub" and user:
@@ -108,20 +142,34 @@ async def fetch_source(src):
             raise ValueError("没有解析到任何节点")
         if user and len(proxies) > USER_MAX_NODES:
             raise ValueError(f"节点超过 {USER_MAX_NODES} 个")
-        db.x("update sources set proxies=?, last_fetch=?, last_error='' where id=?",
-             (json.dumps(proxies, ensure_ascii=False), int(time.time()), src["id"]))
+        if not db.xc("update sources set proxies=?, last_fetch=?, last_error='' where " + _SOURCE_MATCH,
+                     (json.dumps(proxies, ensure_ascii=False), int(time.time()), *version)):
+            return 0, _STALE_SOURCE
         return len(proxies), ""
     except Exception as e:  # keep the last good node list on failure
         err = (str(e) if isinstance(e, UnsafeURL) else f"{type(e).__name__}: {e}")[:300]
-        db.x("update sources set last_fetch=?, last_error=? where id=?", (int(time.time()), err, src["id"]))
+        if not db.xc("update sources set last_fetch=?, last_error=? where " + _SOURCE_MATCH,
+                     (int(time.time()), err, *version)):
+            return 0, _STALE_SOURCE
         if not user:  # a user's own subscription failing is shown to that user, not logged for admins
             db.log_event("warn", f"节点来源「{src['name']}」更新失败：{err}")
         return 0, err
 
 
 async def refresh_all():
-    for src in db.q("select * from sources where enabled=1"):
-        await fetch_source(src)
+    # Hold only IDs for queued sources, not every account's serialized proxy lists.
+    pending = iter(db.q("select id from sources where enabled=1 order by id"))
+
+    async def worker():
+        for row in pending:
+            src = db.one("select id,owner_id,enabled,name,kind,url,content from sources where enabled=1 and id=?",
+                         (row["id"],))
+            if src:
+                await fetch_source(src)
+
+    async with asyncio.TaskGroup() as group:
+        for _ in range(REFRESH_CONCURRENCY):
+            group.create_task(worker())
     state["last_refresh"] = int(time.time())
     await sync_mihomo()
 
@@ -226,7 +274,7 @@ def mihomo_config(nodes, api=None):
         "proxy-groups": [{"name": ALL_GROUP, "type": "select", "proxies": [p["name"] for p in proxies] or ["DIRECT"]}],
         "rules": ["MATCH,DIRECT"],
     }
-    return yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False)
+    return subgen.dump_yaml(cfg)
 
 
 async def _push_config(api, text):
@@ -236,8 +284,15 @@ async def _push_config(api, text):
             raise RuntimeError(r.text[:300])
 
 
+def checker_revision():
+    """Don't reuse or publish cached delays across a checker configuration change."""
+    return None if _sync_lock.locked() else _config_revision
+
+
 async def sync_mihomo():
+    global _config_revision
     async with _sync_lock:
+        _config_revision += 1
         nodes = current_nodes()
         text = mihomo_config(nodes)
         os.makedirs(MIHOMO_DIR, exist_ok=True)
@@ -262,14 +317,15 @@ async def sync_mihomo():
                 state["backup_error"] = err
         # forget status rows for nodes that no longer exist
         keys = {k for k, _, _ in nodes}
-        for row in db.q("select key from node_status"):
-            if row["key"] not in keys:
-                db.x("delete from node_status where key=?", (row["key"],))
-        for k, sid, p in nodes:
-            db.x("insert into node_status(key,source_id,name,type,server) values(?,?,?,?,?) "
-                 "on conflict(key) do update set source_id=excluded.source_id, name=excluded.name, "
-                 "type=excluded.type, server=excluded.server",
-                 (k, sid, p["name"], p.get("type", ""), f"{p.get('server')}:{p.get('port')}"))
+        stale = [(row["key"],) for row in db.q("select key from node_status") if row["key"] not in keys]
+        metadata = [(k, sid, p["name"], p.get("type", ""), f"{p.get('server')}:{p.get('port')}")
+                    for k, sid, p in nodes]
+        db.batch(
+            ("delete from node_status where key=?", stale),
+            ("insert into node_status(key,source_id,name,type,server) values(?,?,?,?,?) "
+             "on conflict(key) do update set source_id=excluded.source_id, name=excluded.name, "
+             "type=excluded.type, server=excluded.server", metadata),
+        )
 
 
 def _median(samples):
@@ -288,13 +344,18 @@ async def _delay_all(api, names, url, timeout, rounds=DELAY_SAMPLES):
         except httpx.HTTPError:
             return None
         # a restarted checker comes back with its empty bootstrap config: load the nodes again
+        sparse = False
         try:
             r = await c.get(group, headers=_headers())
-            if names and r.status_code == 200 and r.json().get("all") == ["DIRECT"]:
+            members = r.json().get("all") if r.status_code == 200 else None
+            if names and members == ["DIRECT"]:
                 await _push_config(api, mihomo_config(current_nodes(), api))
+            elif rounds == 1 and isinstance(members, list):
+                # Only the client's small subsets: never change the scheduled three-sample round.
+                sparse = 0 < len(names) <= 8 and len(names) * 2 < len(members)
         except Exception:
             pass
-        for _ in range(rounds):
+        for _ in range(0 if sparse else rounds):
             try:
                 r = await c.get(f"{group}/delay", params=params, headers=_headers())
                 if r.status_code == 200 and isinstance(r.json(), dict):
@@ -315,7 +376,9 @@ async def _delay_all(api, names, url, timeout, rounds=DELAY_SAMPLES):
                 except (httpx.HTTPError, ValueError):
                     pass
 
-        # retry every node the group tests missed, individually
+        if sparse:
+            await asyncio.gather(*(one(n) for n in samples))
+        # Retry only the nodes the first pass missed, individually.
         await asyncio.gather(*(one(n) for n, s in samples.items() if not s))
     return {n: m for n, s in samples.items() if (m := _median(s))}
 
@@ -381,7 +444,7 @@ async def _check_round():
         db.log_event("warn", "本轮所有节点都检测失败，可能是服务器自身网络异常，本轮不计入")
         return
     now = int(time.time())
-    went_down, recovered = [], []
+    went_down, recovered, updates = [], [], []
     for r in rows:
         hist = db.loads(r["history"], [])
         d = results.get(r["name"])
@@ -404,10 +467,10 @@ async def _check_round():
             elif status == "up":
                 status, changed = "warn", now
         per_checker = {ck["label"]: (res or {}).get(r["name"]) for ck, res in zip(CHECKERS, replies)}
-        db.x("update node_status set status=?, latency=?, fail_count=?, last_check=?, last_change=?, history=?, "
-             "latencies=? where key=?",
-             (status, d, fails, now, changed or now, json.dumps(hist),
-              json.dumps(per_checker, ensure_ascii=False), r["key"]))
+        updates.append((status, d, fails, now, changed or now, json.dumps(hist),
+                        json.dumps(per_checker, ensure_ascii=False), r["key"]))
+    db.batch(("update node_status set status=?, latency=?, fail_count=?, last_check=?, last_change=?, history=?, "
+              "latencies=? where key=?", updates))
     await _alert(went_down, recovered, threshold)
 
 
