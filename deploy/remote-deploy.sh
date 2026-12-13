@@ -80,8 +80,9 @@ case "${1:-}" in
     # We cannot rename /opt/subhub/app. Defer replacements and deletions until
     # the end of the local copy, and arm rollback before the first live write.
     changed=1
-    rsync -rcp --delete-delay --delay-updates --chmod=D755,F644 "${EXCLUDES[@]}" \
-      "$work/new/app/" "$ROOT/app/"
+    # Keep existing permissions (in particular group write on app/).
+    (umask 022; rsync -rc --delete-delay --delay-updates --chmod=D755,F644 "${EXCLUDES[@]}" \
+      "$work/new/app/" "$ROOT/app/")
     cat "$work/new/requirements.txt" > "$ROOT/requirements.txt"
     ;;
   prepare)

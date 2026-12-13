@@ -28,6 +28,7 @@ def deploy(tmp_path):
     for path in (root / "app", root / "data", root / "venv/bin", home, tools,
                  tmp_path / "deploy", tmp_path / "app"):
         path.mkdir(parents=True)
+    (root / "app").chmod(0o775)
     (root / "app/main.py").write_text("OLD = 1\n")
     (root / "app/old.txt").write_text("old")
     (root / "app/.env").write_text("keep")
@@ -100,6 +101,7 @@ if [[ "$FAIL" == health && ! -f "$TEST_ROOT/app/old.txt" ]]; then echo 503; else
         assert not list(home.glob(".subhub-stage.*"))
         assert (root / "app/.env").read_text() == "keep"
         assert (root / "data/test.db").read_text() == "keep"
+        assert (root / "app").stat().st_mode & 0o777 == 0o775
         assert (root / "requirements.txt").stat().st_mode & 0o777 == 0o640
         return (home / "events").read_text()
 
