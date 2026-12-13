@@ -124,3 +124,71 @@ def test_user_source_records_a_clear_error_and_keeps_its_nodes():
         assert json.loads(row["proxies"]) == good and row["last_error"] == err
     finally:
         db.x("delete from sources where id=?", (sid,))
+
+
+def test_long_tag_prefixes_are_charged():
+    # every `!a` resolves to the whole %TAG prefix plus "a": 200 KB of input, gigabytes of tag strings
+    text = "%TAG ! tag:" + "a" * 99_500 + "\n--- [" + ", ".join(["!a x"] * 30_000) + "]\n"
+    assert len(text) < 300_000
+    with pytest.raises(yamlguard.YAMLTooLarge, match="字符"):
+        yamlguard.safe_load(text)
+    with pytest.raises(subgen.OverrideError):
+        subgen.parse_override(text)
+
+
+def test_nesting_through_aliases_counts_towards_the_depth_limit():
+    lines = ["a0: &a0 [x]"] + [f"a{i}: &a{i} [[[[*a{i - 1}]]]]" for i in range(1, 30)]
+    with pytest.raises(yamlguard.YAMLTooLarge, match="嵌套"):
+        yamlguard.safe_load("\n".join(lines))
+    assert yamlguard.safe_load("a: &a [[x]]\nb: [[*a]]")["b"] == [[[["x"]]]]
+
+
+def test_slow_to_construct_scalars_and_keys_are_refused():
+    with pytest.raises(yamlguard.YAMLTooLarge, match="整数"):
+        yamlguard.safe_load("port: " + ":".join(["1"] * 200))
+    with pytest.raises(yamlguard.YAMLTooLarge, match="键"):
+        yamlguard.safe_load("{" + ", ".join(f"{i}: x" for i in range(1_500)) + "}")
+    # the same keys split across merged mappings
+    half = ", ".join(f"{i}: x" for i in range(800))
+    rest = ", ".join(f"{i}: x" for i in range(800, 1_600))
+    with pytest.raises(yamlguard.YAMLTooLarge, match="键"):
+        yamlguard.safe_load(f"a: &a {{{half}}}\nb: &b {{{rest}}}\nc: {{<<: [*a, *b]}}")
+    assert yamlguard.safe_load("port: 443\nx: 0x1F\ny: 1:30") == {"port": 443, "x": 31, "y": 90}
+
+
+def test_a_share_link_list_too_big_for_yaml_still_parses():
+    line = "ss://YWVzLTI1Ni1nY206cGFzcw@d.example.com:8388#SS"
+    text = "\n".join(f"{line}{i}" for i in range(50))
+    assert len(links.parse_content(text)) == 50
+    # pretend the list counted as a huge YAML document
+    real = yamlguard.safe_load
+
+    def tiny(t):
+        return real(t, max_nodes=0)
+    try:
+        yamlguard.safe_load = tiny
+        assert len(links.parse_content(text)) == 50
+    finally:
+        yamlguard.safe_load = real
+
+
+def test_override_check_has_the_same_length_limit_as_saving():
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    import db
+    import main
+
+    db.init()
+    db.x("delete from users")
+    db.x("insert into users(username,pw_hash,is_admin,enabled,token,created_at) values(?,?,?,?,?,?)",
+         ("carol", main.hash_pw("correct-horse-1"), 0, 1, db.new_token(), 0))
+    main._fails.clear()
+    with TestClient(main.app, base_url="https://sub.example.com") as c:
+        assert c.post("/api/login", json={"username": "carol", "password": "correct-horse-1"}).status_code == 200
+        r = c.post("/api/me/override/check", json={"override": "#" * 200_001})
+        assert r.status_code == 200 and r.json() == {"ok": False, "error": "内容过长", "warnings": []}
+        head, top = laughs()
+        r = c.post("/api/me/override/check", json={"override": f"{head}\nkeep-proxy-groups: [{top}]\n"})
+        assert r.json()["ok"] is False and "过大" in r.json()["error"]
+    db.x("delete from users")

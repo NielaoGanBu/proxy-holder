@@ -28,9 +28,10 @@ def parse_content(text) -> list:
     text = (text or "").strip().lstrip("﻿")
     if not text:
         return []
+    too_large = None
     try:
         # bounded load: a tiny subscription with nested aliases must not expand into gigabytes
-        # when the nodes are later serialised (YAMLTooLarge is not a YAMLError, so it propagates)
+        # when the nodes are later serialised
         data = yamlguard.safe_load(text)
         if isinstance(data, dict) and isinstance(data.get("proxies"), list):
             return [dict(p) for p in data["proxies"] if valid(p)]
@@ -38,6 +39,15 @@ def parse_content(text) -> list:
             return [dict(p) for p in data if valid(p)]
     except yaml.YAMLError:
         pass
+    except yamlguard.YAMLTooLarge as e:  # a long share-link list can read as a big YAML document
+        too_large = e
+    out = _parse_links(text)
+    if not out and too_large:
+        raise too_large
+    return out
+
+
+def _parse_links(text):
     if "://" not in text:
         try:
             text = b64d(text)
