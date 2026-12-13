@@ -161,6 +161,13 @@ def xc(sql, args=()):
         return cur.rowcount
 
 
+def batch(*statements):
+    """Run (SQL, rows) batches in one short transaction; roll back the whole batch on failure."""
+    with _lock, conn() as c:
+        for sql, rows in statements:
+            c.executemany(sql, rows)
+
+
 def init():
     conn()
     cols = {r["name"] for r in q("pragma table_info(sources)")}

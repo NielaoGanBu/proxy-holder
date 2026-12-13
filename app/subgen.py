@@ -243,7 +243,15 @@ def validate(cfg):
     return warns
 
 
+def dump_yaml(data, **options):
+    """Use libyaml when available, without changing the safe representers or input loader."""
+    return yaml.dump(data, Dumper=getattr(yaml, "CSafeDumper", yaml.SafeDumper),
+                     allow_unicode=True, sort_keys=False, **options)
+
+
 def dump(cfg):
     order = [k for k in cfg if k not in ("proxies", "proxy-groups", "rule-providers", "rules")]
     order += [k for k in ("proxies", "proxy-groups", "rule-providers", "rules") if k in cfg]
+    # Subscriptions and the preview keep PyYAML's own emitter: libyaml escapes
+    # emoji such as 🏠 or flags as "\U0001F3E0", which changes what users see.
     return yaml.safe_dump({k: cfg[k] for k in order}, allow_unicode=True, sort_keys=False, width=1000)
