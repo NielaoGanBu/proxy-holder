@@ -484,7 +484,7 @@ nginx -t && systemctl reload nginx
 ## 🛠 开发与发布
 
 - **流程**：改动走 Pull Request，`main` 有分支保护。CI 跑 JS / Shell 语法检查、`pytest -q tests`，以及敏感信息扫描（私钥、GitHub 令牌，以及 `SENSITIVE_STRINGS` 里列出的私有字符串）。
-- **发布**：合并到 `main` 后，`.github/workflows/deploy.yml` 以受限的 `deploy` 用户通过 SSH 发布：快照当前版本 → 上传 `app/` → 安装依赖、编译检查、重启、健康检查，任何一步失败自动回滚。只有 `app/**`、`requirements.txt`、`deploy/remote-deploy.sh`、`deploy.yml` 变动时触发，也可以手动运行。
+- **发布**：合并到 `main` 后，`.github/workflows/deploy.yml` 以受限的 `deploy` 用户通过 SSH 发布：将 `app/` 和 `requirements.txt` 打成一个归档上传到部署用户家目录，校验 SHA-256、解包并预编译通过后才快照和更新运行目录。上传或预检失败不会覆盖线上文件；从开始写入到安装、重启和健康检查期间，命令失败会尝试恢复快照和旧依赖，再重启并检查。只有 `app/**`、`requirements.txt`、`deploy/remote-deploy.sh`、`deploy.yml` 变动时触发，也可以手动运行。
 - **范围**：发布只覆盖代码和依赖；nginx、systemd、证书、防火墙、mihomo 和数据库在服务器上手动维护。
 - **前端约定**：没有构建步骤。改了 `app.js` / `style.css` 要把 `index.html` 里的 `?v=N` 加一；改了 `home.css` / `home.js` 同样改 `home.html`。首页标题用的字体子集由 `scripts/build_display_font.py` 生成，改了标题文案要重新生成。
 
@@ -497,6 +497,8 @@ nginx -t && systemctl reload nginx
 | `DEPLOY_SSH_KEY` | `deploy` 用户的私钥 |
 | `DEPLOY_KNOWN_HOSTS` | 服务器 host key |
 | `SENSITIVE_STRINGS` | 可选，每行一个禁止出现在仓库里的私有字符串 |
+
+服务器需有 `rsync`、`tar`、`sha256sum` 和 `flock`。部署用户的家目录需能存放归档、解包内容和备份。保留 `prepare` / `activate` 手工入口，但手工上传不享受暂存保护。现有权限下只能延迟逐文件替换，不是整目录原子切换；断电、强杀或回滚失败时需检查 `$HOME/release-prev` 及虚拟环境。回滚不会还原数据库迁移。
 
 服务器上的 `deploy` 用户需要能写 `/opt/subhub/app`、`/opt/subhub/venv`、`/opt/subhub/requirements.txt`，以及 sudoers 规则：
 
