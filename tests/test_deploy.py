@@ -50,6 +50,15 @@ echo "pip $version" >> "$HOME/events"
     script(tools / "ssh", '''
 [[ "$1" == deploy@fixture && "$2" == "bash -s" ]]
 shift 2
+if [[ "$FAIL" == hangup ]]; then
+  # Stand in for a dropped session: sudo closes the reading end at restart.
+  fifo="$HOME/ssh-out"; mkfifo "$fifo"
+  cat "$fifo" > /dev/null & echo $! > "$HOME/reader.pid"
+  bash -s "$@" > "$fifo" 2>&1
+  status=$?
+  rm -f "$fifo" "$HOME/reader.pid"
+  exit "$status"
+fi
 exec bash -s "$@"
 ''')
     script(tools / "rsync", '''
@@ -65,6 +74,11 @@ case "${!#}" in
       echo "partial" > "$TEST_ROOT/app/main.py"
       exit 23
     fi
+    if [[ "$FAIL" == rollback_copy && "$*" == *"/release-prev/app/"* ]]; then
+      # e.g. "failed to set times" on a directory the deploy user doesn't own
+      "$REAL_RSYNC" "$@"
+      exit 23
+    fi
     exec "$REAL_RSYNC" "$@"
     ;;
 esac
@@ -72,10 +86,14 @@ esac
     script(tools / "sudo", '''
 [[ "$1 $2" == "-n systemctl" && "$4" == subhub ]]
 echo "$3 $(cat "$TEST_ROOT/app/main.py")" >> "$HOME/events"
+if [[ "$FAIL" == hangup && "$3" == restart && -f "$HOME/reader.pid" ]]; then
+  kill "$(cat "$HOME/reader.pid")" 2>/dev/null || true
+  rm -f "$HOME/reader.pid"
+fi
 [[ "$FAIL" != restart || "$3" != restart || -f "$TEST_ROOT/app/old.txt" ]]
 ''')
     script(tools / "curl", '''
-if [[ "$FAIL" == health && ! -f "$TEST_ROOT/app/old.txt" ]]; then echo 503; else echo 200; fi
+if [[ "$FAIL" =~ ^(health|rollback_copy|hangup)$ && ! -f "$TEST_ROOT/app/old.txt" ]]; then echo 503; else echo 200; fi
 ''')
     script(tools / "sleep", ":")
     (home / "events").touch()
@@ -108,7 +126,8 @@ if [[ "$FAIL" == health && ! -f "$TEST_ROOT/app/old.txt" ]]; then echo 503; else
     return root, home, run
 
 
-@pytest.mark.parametrize("fail", ["upload", "checksum", "compile", "copy", "pip", "restart", "health"])
+@pytest.mark.parametrize("fail", ["upload", "checksum", "compile", "copy", "pip", "restart", "health",
+                                  "rollback_copy", "hangup"])
 def test_failed_deploy_preserves_old_release(deploy, fail):
     root, home, run = deploy
     events = run(fail)
@@ -136,3 +155,15 @@ def test_manual_prepare_activate(deploy):
     (root / "app/main.py").write_text("NEW = 1\n")
     (root / "requirements.txt").write_text("new\n")
     assert run(manual="activate") == "pip new\nrestart NEW = 1\nis-active NEW = 1\n"
+
+
+def test_rollback_copy_leaves_directory_times_and_modes(deploy):
+    # Only the owner may set a directory's times or mode; with group write the
+    # rollback copy must not try, or it stops before restoring the service.
+    src = (REPO / "deploy/remote-deploy.sh").read_text()
+    rollback = src[src.index("rollback() {"):src.index("finish() {")]
+    calls = [line for line in rollback.splitlines() if "rsync " in line]
+    assert len(calls) == 1
+    short = "".join(arg[1:] for arg in calls[0].split("rsync ", 1)[1].split()
+                    if arg.startswith("-") and not arg.startswith("--"))
+    assert not set(short) & set("atpogD"), short

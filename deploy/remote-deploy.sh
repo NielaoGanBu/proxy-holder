@@ -3,6 +3,9 @@
 # then streams this script via ssh: bash -s -- publish RUN-ATTEMPT SHA256
 # Legacy manual entry points: prepare, upload code yourself, then activate.
 set -euo pipefail
+# If the SSH session drops, writes fail with EPIPE instead of killing the
+# script mid-rollback; set -e still stops a deploy that cannot report.
+trap '' PIPE
 
 ROOT=/opt/subhub
 PREV="$HOME/release-prev"
@@ -33,10 +36,13 @@ snapshot() {
 
 rollback() {
   echo "deploy failed, rolling back to the previous release" >&2
-  # Keep the original requirements file's owner/mode: its parent isn't writable.
-  rsync -ac --delete "${EXCLUDES[@]}" "$PREV/app/" "$ROOT/app/" || return 1
-  cat "$PREV/requirements.txt" > "$ROOT/requirements.txt" || return 1
   local failed=0
+  # Like the publish copy: no -a, so directory times and modes are left alone
+  # (only their owner may change them). Keep going on errors so dependencies
+  # and the service are still restored.
+  (umask 022; rsync -rlc --delete "${EXCLUDES[@]}" "$PREV/app/" "$ROOT/app/") || failed=1
+  # Keep the original requirements file's owner/mode: its parent isn't writable.
+  cat "$PREV/requirements.txt" > "$ROOT/requirements.txt" || failed=1
   install_deps || failed=1
   sudo -n systemctl restart subhub || failed=1
   health || failed=1
@@ -45,6 +51,7 @@ rollback() {
 
 finish() {
   local status=$?
+  set +e
   trap - EXIT
   trap '' HUP INT TERM
   if (( status != 0 && changed )); then
@@ -104,6 +111,6 @@ esac
 install_deps
 sudo -n systemctl restart subhub
 health
-sudo -n systemctl is-active subhub
+sudo -n systemctl is-active subhub >/dev/null
 changed=0
 echo "deploy ok"
