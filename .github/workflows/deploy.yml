@@ -42,17 +42,15 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           printf 'Host *\n  StrictHostKeyChecking yes\n  ServerAliveInterval 15\n' > ~/.ssh/config
 
-      - name: Snapshot running release
-        run: ssh "$TARGET" 'bash -s' -- prepare < deploy/remote-deploy.sh
-
-      - name: Upload code
+      - name: Upload and activate verified release
         run: |
-          rsync -rlz --delete --chmod=D755,F644 --exclude __pycache__ app/ "$TARGET:/opt/subhub/app/"
-          # --inplace: deploy may write the file but not create temp files in /opt/subhub
-          rsync -z --inplace --chmod=F644 requirements.txt "$TARGET:/opt/subhub/requirements.txt"
-
-      - name: Install, restart and health-check (rolls back on failure)
-        run: ssh "$TARGET" 'bash -s' -- activate < deploy/remote-deploy.sh
+          set -euo pipefail
+          id="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          archive="$RUNNER_TEMP/release.tar.gz"
+          git archive --format=tar.gz -o "$archive" "$GITHUB_SHA" -- app requirements.txt
+          sha=$(sha256sum "$archive" | cut -d' ' -f1)
+          rsync -p --chmod=F600 "$archive" "$TARGET:.subhub-$id.tar.gz"
+          ssh "$TARGET" 'bash -s' -- publish "$id" "$sha" < deploy/remote-deploy.sh
 
       - name: Remove SSH key
         if: always()

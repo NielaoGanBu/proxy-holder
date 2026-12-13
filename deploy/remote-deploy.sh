@@ -1,47 +1,108 @@
 #!/bin/bash
-# Server-side half of the GitHub Actions deploy, run as the restricted `deploy` user:
-#   ssh deploy@HOST 'bash -s' -- prepare  < deploy/remote-deploy.sh   # snapshot running release
-#   (Actions rsyncs app/ and requirements.txt in between)
-#   ssh deploy@HOST 'bash -s' -- activate < deploy/remote-deploy.sh   # install, restart, health-check
-# A failed activate restores the snapshot and restarts, so the site stays on the last good release.
+# Run as the restricted deploy user. Actions uploads an archive under $HOME,
+# then streams this script via ssh: bash -s -- publish RUN-ATTEMPT SHA256
+# Legacy manual entry points: prepare, upload code yourself, then activate.
 set -euo pipefail
 
 ROOT=/opt/subhub
 PREV="$HOME/release-prev"
+EXCLUDES=(--exclude=__pycache__ --exclude=.env --exclude='.env.*')
 
 health() {
   for _ in $(seq 1 20); do
     sleep 1
-    [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8100/)" = "200" ] && return 0
+    if [ "$(curl --max-time 3 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8100/)" = 200 ]; then
+      return 0
+    fi
   done
   return 1
 }
 
+install_deps() {
+  "$ROOT/venv/bin/pip" install -q --disable-pip-version-check -r "$ROOT/requirements.txt"
+}
+
+snapshot() {
+  # Don't replace the last snapshot until the new copy is complete.
+  mkdir "$work/previous"
+  rsync -a "${EXCLUDES[@]}" "$ROOT/app/" "$work/previous/app/"
+  cp -p "$ROOT/requirements.txt" "$work/previous/requirements.txt"
+  rm -rf -- "$PREV"
+  mv -- "$work/previous" "$PREV"
+}
+
+rollback() {
+  echo "deploy failed, rolling back to the previous release" >&2
+  # Keep the original requirements file's owner/mode: its parent isn't writable.
+  rsync -ac --delete "${EXCLUDES[@]}" "$PREV/app/" "$ROOT/app/" || return 1
+  cat "$PREV/requirements.txt" > "$ROOT/requirements.txt" || return 1
+  local failed=0
+  install_deps || failed=1
+  sudo -n systemctl restart subhub || failed=1
+  health || failed=1
+  return "$failed"
+}
+
+finish() {
+  local status=$?
+  trap - EXIT
+  trap '' HUP INT TERM
+  if (( status != 0 && changed )); then
+    if rollback; then
+      echo "rolled back, site is up on the previous release" >&2
+    else
+      echo "ROLLBACK FAILED: check service, files and dependencies" >&2
+    fi
+  fi
+  rm -rf -- "$work"
+  exit "$status"
+}
+
+exec 9>"$HOME/.subhub-deploy.lock"
+flock -n 9 || { echo "another deployment is active" >&2; exit 1; }
+work=$(mktemp -d "$HOME/.subhub-stage.XXXXXXXX")
+changed=0
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+
 case "${1:-}" in
+  publish)
+    [[ ${2:-} =~ ^[0-9]+-[0-9]+$ && ${3:-} =~ ^[0-9a-f]{64}$ ]] || exit 2
+    mv -- "$HOME/.subhub-$2.tar.gz" "$work/release.tar.gz"
+    [[ -f "$work/release.tar.gz" && ! -L "$work/release.tar.gz" ]] || exit 1
+    (cd "$work" && printf '%s  release.tar.gz\n' "$3" | sha256sum --check --strict)
+    mkdir "$work/new"
+    tar --no-same-owner -xzf "$work/release.tar.gz" -C "$work/new"
+    [[ -f "$work/new/app/main.py" && -f "$work/new/requirements.txt" ]] || exit 1
+    [[ -z "$(find "$work/new" -type l -print -quit)" ]] || exit 1
+    "$ROOT/venv/bin/python" -m py_compile "$work"/new/app/*.py
+    snapshot
+    # We cannot rename /opt/subhub/app. Defer replacements and deletions until
+    # the end of the local copy, and arm rollback before the first live write.
+    changed=1
+    rsync -rcp --delete-delay --delay-updates --chmod=D755,F644 "${EXCLUDES[@]}" \
+      "$work/new/app/" "$ROOT/app/"
+    cat "$work/new/requirements.txt" > "$ROOT/requirements.txt"
+    ;;
   prepare)
-    rm -rf "$PREV" && mkdir -p "$PREV"
-    rsync -a --exclude __pycache__ "$ROOT/app/" "$PREV/app/"
-    cp -a "$ROOT/requirements.txt" "$PREV/requirements.txt"
+    snapshot
     echo "snapshot saved"
+    exit 0
     ;;
   activate)
-    if "$ROOT/venv/bin/pip" install -q --disable-pip-version-check -r "$ROOT/requirements.txt" \
-       && "$ROOT/venv/bin/python" -m py_compile "$ROOT"/app/*.py \
-       && sudo -n systemctl restart subhub \
-       && health; then
-      echo "deploy ok: subhub $(sudo -n systemctl is-active subhub)"
-    else
-      echo "deploy failed, rolling back to the previous release" >&2
-      rsync -a --delete "$PREV/app/" "$ROOT/app/"
-      cp -a "$PREV/requirements.txt" "$ROOT/requirements.txt"
-      "$ROOT/venv/bin/pip" install -q --disable-pip-version-check -r "$ROOT/requirements.txt" || true
-      sudo -n systemctl restart subhub || true
-      if health; then echo "rolled back, site is up on the previous release" >&2; else echo "ROLLBACK ALSO UNHEALTHY" >&2; fi
-      exit 1
-    fi
+    [[ -d "$PREV/app" && -f "$PREV/requirements.txt" ]] || { echo "run prepare first" >&2; exit 1; }
+    changed=1
+    "$ROOT/venv/bin/python" -m py_compile "$ROOT"/app/*.py
     ;;
   *)
-    echo "usage: remote-deploy.sh prepare|activate" >&2
+    echo "usage: remote-deploy.sh publish RUN-ATTEMPT SHA256 | prepare | activate" >&2
     exit 2
     ;;
 esac
+
+install_deps
+sudo -n systemctl restart subhub
+health
+sudo -n systemctl is-active subhub
+changed=0
+echo "deploy ok"
