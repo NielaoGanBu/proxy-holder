@@ -64,6 +64,17 @@ def test_safe_yaml_roundtrip_with_and_without_libyaml(monkeypatch):
         subgen.dump_yaml({"value": object()})
 
 
+def test_subscription_text_keeps_emoji_unescaped():
+    nodes = [(1, {"name": "🇭🇰 香港 01", "type": "ss", "password": "x"})]
+    cfg = subgen.base_config(nodes, {1: {"name": "🏠 住宅"}})
+    cfg = subgen.apply_override(cfg, subgen.parse_override(subgen.DEFAULT_OVERRIDE))
+    text = subgen.dump(cfg)
+    order = [k for k in cfg if k not in ("proxies", "proxy-groups", "rule-providers", "rules")]
+    order += [k for k in ("proxies", "proxy-groups", "rule-providers", "rules") if k in cfg]
+    assert text == yaml.safe_dump({k: cfg[k] for k in order}, allow_unicode=True, sort_keys=False, width=1000)
+    assert "🇭🇰 香港 01" in text and "\\U" not in text
+
+
 def test_failure_rolls_back_whole_replacement():
     db.x("insert into node_order values('old', 0)")
     with pytest.raises(sqlite3.IntegrityError):
@@ -90,9 +101,9 @@ def test_round_commits_once_before_alert(monkeypatch):
     assert commits == ["COMMIT"]
 
 
-def source(host):
-    sid = db.x("insert into sources(name,kind,url,owner_id,created_at,proxies) values('fixture','sub',?,1,0,?)",
-               (f"https://{host}.example/sub", '[{"name":"old"}]'))
+def source(host, owner=1):
+    sid = db.x("insert into sources(name,kind,url,owner_id,created_at,proxies) values('fixture','sub',?,?,0,?)",
+               (f"https://{host}.example/sub", owner, '[{"name":"old"}]'))
     return db.one("select * from sources where id=?", (sid,))
 
 
@@ -115,7 +126,7 @@ def test_source_changes_discard_late_success_and_failure(monkeypatch):
 
 
 def test_refresh_limits_concurrency_and_joins_an_inflight_source(monkeypatch):
-    sources = [source(str(i // 2)) for i in range(12)]
+    sources = [source(str(i // 2), owner=i + 1) for i in range(12)]
     active = set()
     seen = Counter()
     peak = 0
@@ -216,3 +227,44 @@ def test_delay_cache_respects_current_grants(monkeypatch):
 
     asyncio.run(exercise())
     fake.assert_awaited_once()
+
+
+def test_fetch_deadline_keeps_last_good_list(monkeypatch):
+    src = source("slow")
+
+    async def trickle(url):
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(engine, "FETCH_DEADLINE", 0.05)
+    monkeypatch.setattr(engine, "fetch_user_url", trickle)
+    count, error = asyncio.run(asyncio.wait_for(engine.fetch_source(src), 2))
+    assert count == 0 and "拉取超过" in error
+    row = db.one("select * from sources where id=?", (src["id"],))
+    assert row["last_error"] == error and row["proxies"] == src["proxies"]
+
+
+def test_one_user_cannot_take_every_fetch_slot(monkeypatch):
+    hog = [source(f"hog{i}", owner=7) for i in range(engine.REFRESH_CONCURRENCY)]
+    other = source("other", owner=8)
+    active = Counter()
+    release = asyncio.Event()
+
+    async def fetch(url):
+        owner = 7 if "hog" in url else 8
+        active[owner] += 1
+        assert active[7] <= 1
+        if owner == 7:
+            await release.wait()
+        active[owner] -= 1
+        return b"ok"
+
+    async def exercise():
+        stuck = [asyncio.create_task(engine.fetch_source(s)) for s in hog]
+        await asyncio.sleep(0.01)
+        assert await asyncio.wait_for(engine.fetch_source(other), 1) == (1, "")
+        release.set()
+        assert await asyncio.gather(*stuck) == [(1, "")] * len(hog)
+
+    monkeypatch.setattr(engine, "fetch_user_url", fetch)
+    monkeypatch.setattr(engine.links, "parse_content", lambda _: [{"name": "fresh"}])
+    asyncio.run(exercise())

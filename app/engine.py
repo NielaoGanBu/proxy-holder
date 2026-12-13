@@ -1,5 +1,6 @@
 """Source fetching, node list assembly, mihomo-backed health checks and alerting."""
 import asyncio
+import contextlib
 import ipaddress
 import json
 import os
@@ -38,10 +39,14 @@ USER_FETCH_MAX_BYTES = 5 * 1024 * 1024
 USER_FETCH_REDIRECTS = 5
 USER_MAX_NODES = 1000
 
-# Bound both scheduled and manual refreshes; at most one active fetch per origin host.
+# Bound both scheduled and manual refreshes; at most one active fetch per origin host
+# and per user, so one account's slow subscriptions can't take every slot.
 REFRESH_CONCURRENCY = 4
+# httpx timeouts apply to each read; this caps a whole fetch, e.g. a server trickling bytes.
+FETCH_DEADLINE = 60
 _fetch_slots = asyncio.Semaphore(REFRESH_CONCURRENCY)
 _fetch_hosts = WeakValueDictionary()
+_fetch_owners = WeakValueDictionary()
 _fetch_tasks = {}
 _check_lock = asyncio.Lock()
 _sync_lock = asyncio.Lock()
@@ -120,22 +125,32 @@ async def _limited_fetch(src, version):
         host = httpx.URL(src["url"]).host if src["kind"] == "sub" else ""
     except (httpx.InvalidURL, ValueError):
         host = ""  # let the normal fetch record the malformed URL
-    async with _fetch_hosts.setdefault(host, asyncio.Lock()), _fetch_slots:
+    # Same order everywhere (owner, host, slot), so the locks can't deadlock.
+    owner = _fetch_owners.setdefault(src["owner_id"], asyncio.Lock()) if src["owner_id"] else contextlib.nullcontext()
+    async with owner, _fetch_hosts.setdefault(host, asyncio.Lock()), _fetch_slots:
         if not db.one("select 1 from sources where " + _SOURCE_MATCH, version):
             return 0, _STALE_SOURCE
         return await _fetch_source(src, version)
 
 
-async def _fetch_source(src, version):
-    user = bool(src.get("owner_id"))
+async def _download(src, user):
     try:
-        if src["kind"] == "sub" and user:
-            proxies = links.parse_content(await fetch_user_url(src["url"]))
-        elif src["kind"] == "sub":
+        async with asyncio.timeout(FETCH_DEADLINE):
+            if user:
+                return await fetch_user_url(src["url"])
             async with httpx.AsyncClient(timeout=25, follow_redirects=True, headers={"User-Agent": FETCH_UA}) as c:
                 r = await c.get(src["url"])
                 r.raise_for_status()
-                proxies = links.parse_content(r.content)
+                return r.content
+    except TimeoutError:
+        raise TimeoutError(f"拉取超过 {FETCH_DEADLINE} 秒未完成") from None
+
+
+async def _fetch_source(src, version):
+    user = bool(src.get("owner_id"))
+    try:
+        if src["kind"] == "sub":
+            proxies = links.parse_content(await _download(src, user))
         else:
             proxies = links.parse_content(src["content"])
         if not proxies:
