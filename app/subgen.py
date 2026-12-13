@@ -5,6 +5,8 @@ from pathlib import Path
 
 import yaml
 
+import yamlguard
+
 MAIN_GROUP = "节点选择"
 AUTO_GROUP = "自动选择"
 FALLBACK_GROUP = "故障转移"
@@ -47,9 +49,11 @@ def parse_override(text):
     if not (text or "").strip():
         return {}
     try:
-        data = yaml.safe_load(text)
+        data = yamlguard.safe_load(text)
     except yaml.YAMLError as e:
         raise OverrideError(f"YAML 格式错误：{e}") from e
+    except yamlguard.YAMLTooLarge as e:
+        raise OverrideError(f"覆写内容过大：{e}") from e
     if data is None:
         return {}
     if not isinstance(data, dict):

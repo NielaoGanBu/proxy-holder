@@ -643,8 +643,11 @@ async def default_override(u=Depends(current_user)):
 
 @app.post("/api/me/override/check")
 async def check_override(body: dict, u=Depends(current_user)):
+    text = str(body.get("override", ""))
+    if len(text) > 200_000:
+        return {"ok": False, "error": "内容过长", "warnings": []}
     try:
-        cfg = build_for(str(body.get("override", "")), u)
+        cfg = build_for(text, u)
     except subgen.OverrideError as e:
         return {"ok": False, "error": str(e), "warnings": []}
     return {"ok": True, "warnings": subgen.validate(cfg), "preview": subgen.dump(cfg)}
