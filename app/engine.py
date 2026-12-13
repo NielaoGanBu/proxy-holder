@@ -16,6 +16,7 @@ import db
 import mailer
 import links
 import subgen
+import yamlguard
 
 MIHOMO_API = os.environ.get("SUBHUB_MIHOMO_API", "http://127.0.0.1:9097")
 MIHOMO_DIR = os.environ.get("SUBHUB_MIHOMO_DIR", "/opt/subhub/data/mihomo")
@@ -162,7 +163,7 @@ async def _fetch_source(src, version):
             return 0, _STALE_SOURCE
         return len(proxies), ""
     except Exception as e:  # keep the last good node list on failure
-        err = (str(e) if isinstance(e, UnsafeURL) else f"{type(e).__name__}: {e}")[:300]
+        err = (str(e) if isinstance(e, (UnsafeURL, yamlguard.YAMLTooLarge)) else f"{type(e).__name__}: {e}")[:300]
         if not db.xc("update sources set last_fetch=?, last_error=? where " + _SOURCE_MATCH,
                      (int(time.time()), err, *version)):
             return 0, _STALE_SOURCE

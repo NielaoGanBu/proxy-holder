@@ -6,6 +6,8 @@ import urllib.parse as up
 
 import yaml
 
+import yamlguard
+
 TRUE = {"1", "true", "yes", "on"}
 
 
@@ -27,7 +29,9 @@ def parse_content(text) -> list:
     if not text:
         return []
     try:
-        data = yaml.safe_load(text)
+        # bounded load: a tiny subscription with nested aliases must not expand into gigabytes
+        # when the nodes are later serialised (YAMLTooLarge is not a YAMLError, so it propagates)
+        data = yamlguard.safe_load(text)
         if isinstance(data, dict) and isinstance(data.get("proxies"), list):
             return [dict(p) for p in data["proxies"] if valid(p)]
         if isinstance(data, list) and data and all(isinstance(p, dict) for p in data):
