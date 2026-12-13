@@ -137,27 +137,31 @@ def test_register_ignores_is_admin_flag(client, sent):
     assert db.one("select is_admin from users where username='sneaky'")["is_admin"] == 0
 
 
-def test_code_requires_valid_invite_first(client, sent):
+def test_code_requires_valid_invite_first(client, sent, failure_delays):
     r = client.post("/api/register/send-code", json={"invite": "", "email": "a@example.com"})
     assert r.status_code == 400
     r = client.post("/api/register/send-code", json={"invite": "AAAA-BBBB-CCCC", "email": "a@example.com"})
     assert r.status_code == 400 and "邀请码" in r.json()["detail"]
     assert sent == [] and db.one("select count(*) n from email_codes")["n"] == 0
+    assert failure_delays == [0.5, 0.5]
 
 
-def test_check_invite_endpoint(client):
+def test_check_invite_endpoint(client, failure_delays):
     add_user()
     login(client)
     inv = make_invite(client)
     client.post("/api/logout")
     assert client.post("/api/register/invite", json={"invite": inv["code"]}).status_code == 200
+    assert failure_delays == []
     assert client.post("/api/register/invite", json={"invite": "ZZZZ-ZZZZ-ZZZZ"}).status_code == 400
+    assert failure_delays == [0.5]
 
 
-def test_bad_invite_guesses_are_rate_limited(client):
+def test_bad_invite_guesses_are_rate_limited(client, failure_delays):
     for _ in range(main.MAX_FAILS):
         assert client.post("/api/register/invite", json={"invite": "WRONG"}).status_code == 400
     assert client.post("/api/register/invite", json={"invite": "WRONG"}).status_code == 429
+    assert failure_delays == [0.5] * main.MAX_FAILS
 
 
 def test_used_up_expired_and_orphaned_invites(client, sent):

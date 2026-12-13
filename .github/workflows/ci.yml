@@ -16,13 +16,38 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Identify documentation-only pull requests
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Only skip work for a verified PR merge. Unknown changes run the full suite.
+          [[ "$(git log -1 --format=%P)" == "$BASE_SHA $HEAD_SHA" ]] || exit 0
+          paths="$RUNNER_TEMP/pr-paths"
+          # Include both sides of renames, even when a source file becomes documentation.
+          git diff --name-only --no-renames -z HEAD^1 HEAD > "$paths" || exit 0
+          [[ -s "$paths" ]] || exit 0
+          while IFS= read -r -d '' path; do
+            [[ "$path" =~ ^(README\.md|CLAUDE\.md|docs/screenshots/[a-zA-Z0-9_-]+\.webp)$ ]] || exit 0
+          done < "$paths"
+          echo "docs_only=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          cache: ${{ steps.changes.outputs.docs_only != 'true' && 'pip' || '' }}
+          cache-dependency-path: |
+            requirements.txt
+            tests/requirements.txt
 
       - name: Install dependencies
-        run: pip install -r requirements.txt pytest==8.3.5
+        if: steps.changes.outputs.docs_only != 'true'
+        run: pip install -r tests/requirements.txt
 
       - name: Syntax check
         run: |
@@ -32,6 +57,7 @@ jobs:
           bash -n deploy/remote-deploy.sh
 
       - name: Unit tests
+        if: steps.changes.outputs.docs_only != 'true'
         run: pytest -q tests
 
       - name: Guard against committed secrets and private data

@@ -65,18 +65,16 @@ def test_login_ok_stores_only_hash(client):
     assert rows[0]["name"] == "Pixel 8" and rows[0]["platform"] == "android"
 
 
-def test_login_wrong_password(client):
+def test_login_wrong_password(client, failure_delays):
     add_user()
     r = client_login(client, pw="nope-nope")
     assert r.status_code == 401
     assert r.json()["detail"] == "用户名或密码错误"
     assert not db.q("select * from client_devices")
+    assert failure_delays == [0.5]
 
 
-def test_login_rate_limit_shared_with_web(client, monkeypatch):
-    async def no_sleep(_):
-        return None
-    monkeypatch.setattr(main.asyncio, "sleep", no_sleep)
+def test_login_rate_limit_shared_with_web(client, failure_delays):
     add_user()
     for _ in range(5):
         assert client.post("/api/login", json={"username": "alice", "password": "bad"}).status_code == 401
@@ -86,15 +84,17 @@ def test_login_rate_limit_shared_with_web(client, monkeypatch):
     assert r.status_code == 429
     assert r.json()["detail"].startswith("失败次数过多")
     assert client.post("/api/login", json={"username": "alice", "password": PW}).status_code == 429
+    assert failure_delays == [0.5] * main.MAX_FAILS
 
 
-def test_disabled_user_cannot_login_and_token_dies(client):
+def test_disabled_user_cannot_login_and_token_dies(client, failure_delays):
     uid = add_user()
     token = client_login(client).json()["token"]
     db.x("update users set enabled=0 where id=?", (uid,))
     r = client.get("/api/client/profile", headers=bearer(token))
     assert r.status_code == 401 and r.json()["detail"] == "登录已失效"
     assert client_login(client).status_code == 401
+    assert failure_delays == [0.5]
 
 
 # ---------- bearer ----------
