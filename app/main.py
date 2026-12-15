@@ -19,6 +19,7 @@ from starlette.middleware.sessions import SessionMiddleware
 import db
 import engine
 import mailer
+import node_access
 import subgen
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -604,7 +605,7 @@ def effective_override(u):
 
 def build_for(override_text, u=None, hide_offline=None):
     """The subscription config for account `u`; without `u`, for the whole shared pool (admin tooling)."""
-    nodes = engine.nodes_for(u) if u is not None else engine.current_nodes()
+    nodes = node_access.issue(u) if u is not None else engine.current_nodes()
     return _build_from_nodes(override_text, nodes, hide_offline)
 
 
@@ -672,7 +673,10 @@ async def subscription(token: str):
     if not u or not u["enabled"]:
         raise HTTPException(404, "Not Found")
     # Count the account's full snapshot, before offline filtering or overrides alter the output.
-    nodes = engine.nodes_for(u)
+    try:
+        nodes = node_access.issue(u)
+    except subgen.OverrideError as e:
+        raise HTTPException(409, str(e))
     try:
         cfg = _build_from_nodes(effective_override(u), nodes)
     except subgen.OverrideError:
@@ -766,8 +770,14 @@ async def add_source(body: dict, u=Depends(admin_user)):
 
 @app.put("/api/sources/{sid}")
 async def edit_source(sid: int, body: dict, u=Depends(admin_user)):
-    _shared_source(sid)
+    source = _shared_source(sid)
     f = _source_fields(body, partial=True)
+    if f.get("chain", source["chain"]) and not f.get("admin_only", source["admin_only"]):
+        cfg = node_access.settings()
+        if cfg and db.one("""select 1 from node_grants g join users u on u.id=g.user_id
+                             where g.source_id=? and u.is_admin=0 and (? is null or u.id=?) limit 1""",
+                          (sid, cfg["pilot"], cfg["pilot"])):
+            raise HTTPException(400, "请先移除网关账号对此来源的分配，再启用手动前置中转")
     if f:
         db.x(f"update sources set {', '.join(k + '=?' for k in f)} where id=?", (*f.values(), sid))
     if f.get("admin_only"):  # grants of an admin-only source are ignored anyway; drop them so none come back
@@ -881,20 +891,22 @@ async def get_grants(uid: int, u=Depends(admin_user)):
     for k, sid, p in engine.current_nodes():
         by_src.setdefault(sid, []).append({"key": k, "name": p["name"], "granted": k in single})
     out = [{"id": s["id"], "name": s["name"], "enabled": s["enabled"], "admin_only": bool(s["admin_only"]),
+            "chain": bool(s["chain"]),
             "whole": s["id"] in whole and not s["admin_only"],
             "nodes": [] if s["admin_only"] else by_src.get(s["id"], [])}
            for s in db.q("select * from sources where owner_id=0 order by id")]
-    return {"user": t["username"], "is_admin": bool(t["is_admin"]), "sources": out}
+    return {"user": t["username"], "is_admin": bool(t["is_admin"]), "sources": out,
+            "gateway": bool(node_access.enabled(t))}
 
 
 @app.put("/api/users/{uid}/grants")
 async def set_grants(uid: int, body: dict, u=Depends(admin_user)):
-    _grant_target(uid)
+    target = _grant_target(uid)
     sids, keys = body.get("sources", []), body.get("nodes", [])
     if not (isinstance(sids, list) and isinstance(keys, list) and len(sids) <= 1000 and len(keys) <= 5000
             and all(isinstance(x, int) for x in sids) and all(isinstance(x, str) for x in keys)):
         raise HTTPException(400, "数据无效")
-    shared = {s["id"]: s for s in db.q("select id, name, admin_only from sources where owner_id=0")}
+    shared = {s["id"]: s for s in db.q("select id, name, admin_only, chain from sources where owner_id=0")}
     node_src = {k: sid for k, sid, _ in engine.current_nodes()}
     rows = []
     for sid in dict.fromkeys(sids):
@@ -906,12 +918,16 @@ async def set_grants(uid: int, body: dict, u=Depends(admin_user)):
             raise HTTPException(400, "节点不存在")
         if node_src[k] not in sids:  # a node of a source granted whole is already covered
             rows.append((node_src[k], k))
+    gateway = node_access.enabled(target)
     for sid, _ in rows:
         if shared[sid]["admin_only"]:
             raise HTTPException(400, f"「{shared[sid]['name']}」仅限管理员使用，不能分配给其他用户")
+        if gateway and shared[sid]["chain"]:
+            raise HTTPException(400, "网关账号不能分配需要手动前置中转的来源")
     db.batch(("delete from node_grants where user_id=?", [(uid,)]),
              ("insert or ignore into node_grants(user_id,source_id,node_key) values(?,?,?)",
-              [(uid, sid, k) for sid, k in rows]))
+              [(uid, sid, k) for sid, k in rows]),
+             (node_access.PRUNE, [(uid,)]))
     return {"ok": True, "sources": sum(1 for _, k in rows if not k), "nodes": sum(1 for _, k in rows if k)}
 
 
