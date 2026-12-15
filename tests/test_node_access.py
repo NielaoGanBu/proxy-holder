@@ -1,5 +1,6 @@
 """Gateway profiles, live authorization, and irreversible credential retirement."""
 import asyncio
+import os
 import json
 import secrets
 import sqlite3
@@ -156,6 +157,44 @@ def test_control_failure_cancels_live_sessions():
                 await asyncio.gather(monitor, return_exceptions=True)
 
     asyncio.run(run())
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Unix sockets require a Unix host")
+def test_same_host_transport_only_uses_private_socket(pool, monkeypatch, tmp_path):
+    from contextlib import closing
+    import socket
+    import uvicorn
+
+    async def run():
+        path = str(tmp_path / "policy.sock")
+        monkeypatch.setenv("SUBHUB_CONTROL_SOCKET", path)
+        with closing(socket.socket(socket.AF_UNIX)) as listener:
+            listener.bind(path)
+            config = uvicorn.Config(gateway_control.app, lifespan="off", log_config=None, access_log=False)
+            server = uvicorn.Server(config)
+            task = asyncio.create_task(server.serve(sockets=[listener]))
+            try:
+                async with asyncio.timeout(3):
+                    while not server.started:
+                        await asyncio.sleep(.02)
+                async with gateway.control_client() as client:
+                    assert (await client.post("/policy", headers={"Authorization": ""})).status_code == 403
+                    data = (await client.post("/policy")).raise_for_status().json()
+                    assert data["revision"] and not data["allow"]
+            finally:
+                server.should_exit = True
+                await task
+        async with gateway.control_client() as client:
+            with pytest.raises(httpx.ConnectError):
+                await client.post("/policy")
+
+    asyncio.run(run())
+
+
+def test_same_host_empty_socket_fails_closed(pool, monkeypatch):
+    monkeypatch.setenv("SUBHUB_CONTROL_SOCKET", "")
+    with pytest.raises(ValueError, match="absolute"):
+        gateway.control_client()
 
 
 def test_issuance_serializes_with_external_revocation(pool, monkeypatch):

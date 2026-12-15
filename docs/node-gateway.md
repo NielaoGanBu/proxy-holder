@@ -10,23 +10,28 @@
 * 网关凭据仍属于持有者可用的凭据。复制给他人的副本会随同一授权一起失效。已经下载的上游原始凭据不受网关约束。旧订阅地址失效、设备退出或卸载客户端都不能替代在上游撤销旧凭据。
 * 共享池支持仓库解析的常用代理协议，UDP 还取决于上游能力。需要手动前置中转的共享来源会拒绝分配给网关账号。请勿将历史直连配置或上游参数写入普通用户的默认覆写。上游账号和设备限额仍然适用。
 
-## 部署准备
+## 同机部署
 
-需要独立网关主机、独立域名、受客户端信任且匹配域名的完整证书链、Python 3.11 以上及支持 Trojan 入站和 IN-USER 的 mihomo。用 v1.19.35 做了本地回环测试。请按实际用户吞吐量评估带宽、流量费和文件描述符上限。网关会处理用户流量和上游凭据，必须使用受信任的主机。订阅站无须开放新公网端口。
+网站、鉴权服务和网关分别运行。网站仍由 nginx 提供 HTTPS，网关使用单独的 TLS 域名和未占用的高端口（例如 TCP 8443）。网关和鉴权服务仅通过 /run 下的 Unix 套接字通信。客户端的 UDP 请求也在 TLS 连接中传输。不要公开鉴权接口、测速控制端口或内核的回环监听。
 
-1. 订阅站按仓库流程部署包含网关功能的版本。确认网站与控制服务指向同一个 SQLite 文件。安装 `deploy/subhub-gateway-control.service`。控制服务只监听回环，独立于网站进程，不要挂到公网反向代理。后续涉及控制服务的更新需同步重启它。
-2. 在受控配置管理中生成至少 32 字节的随机密钥，采用十六进制或 URL 安全的文本编码。将相同的 `SUBHUB_GATEWAY_KEY` 分别写入订阅站的 `/etc/subhub/gateway-control.env` 和网关的 `/etc/subhub-gateway/gateway.env`，仅允许管理员读取。不得复用网站会话密钥、订阅凭据或测速密钥。
-3. 建立受限、校验主机身份且能自动恢复的 SSH 隧道，让网关本机回环端口 8111 指向订阅站回环端口 8111。网关本地端口可以通过 `SUBHUB_CONTROL_PORT` 修改。限制隧道账号只能转发此端口，避免配置交互式管理权限。控制通道不可裸露在公网。
-4. 网关创建独立的无登录用户和组 `subhub-gateway`。将 `app/gateway.py` 放入 `/opt/subhub-gateway/app/`，在 `/opt/subhub-gateway/venv` 安装与仓库相同版本的 httpx，将已核对校验和的 mihomo 可执行文件放在 `/opt/subhub-gateway/mihomo`。无需复制订阅站数据库或网站的私有配置。将证书和私钥放到服务单元指定位置，私钥只给服务用户读取。证书续期后需重启网关。
-5. 网关环境文件另设 `SUBHUB_GATEWAY_BIND` 为对外监听地址，`SUBHUB_GATEWAY_PORT` 为对外 TCP 端口。安装 `deploy/subhub-gateway.service`，仅开放 TLS 业务端口和已有受限管理通道。内部 mihomo 使用独立临时目录、环回端口和随机认证，未匹配请求一律拒绝。不要与测速进程共用配置或管理端口。
-6. 两机分别执行 systemd 的 daemon-reload，依次启动控制服务、隧道和网关。确认服务运行、证书校验成功，未携带控制密钥的本地策略请求得到 403。不得输出策略正文、订阅内容、密钥或真实主机信息。测试前以最小权限的专用普通账号准备两个可用测试节点。
+同机部署会共享带宽、CPU 和内存。若网关域名直接解析到网站所在的公网地址，用户能看到该地址。保留网站的回源限制也无法隐藏这个地址。需要隐藏源站时，应另用独立主机或符合业务要求的四层入口。普通网站回源证书不适合给客户端直连，请为网关使用匹配域名且客户端信任的证书。
+
+### 安装和验证
+
+1. 按网站的 GitHub Actions 流程发布代码，使用同一提交的两个服务单元。确认 Python 3.11 以上、允许独立用户读取网站代码和虚拟环境、/usr/local/bin/mihomo 支持 Trojan 和 IN-USER。网关会另起内核进程和独立临时配置，不复用测速实例。
+2. 创建无登录用户和同名组 `subhub-gateway`，不要加入网站数据所属组。创建 `/etc/subhub-gateway`，由 root 持有，组为 subhub-gateway，模式 0750。两个服务共享的 `control.env` 仅由 root 读取，写入 `SUBHUB_GATEWAY_KEY`，值为至少 32 字节的新随机数的十六进制编码。不要复用其他密钥。
+3. 在该目录中另建仅 root 可读的 `gateway.env`，设置 `SUBHUB_GATEWAY_BIND` 和 `SUBHUB_GATEWAY_PORT`。先绑定回环地址，确认端口空闲。将 `fullchain.pem` 和 `privkey.pem` 放在同一目录，属主 root，属组 subhub-gateway，文件模式 0640。证书续期后重启网关。仅用于本机测试时可以用独立测试证书并在测试客户端显式信任，禁止关闭证书校验。
+4. 将 `deploy/subhub-gateway-control.service` 和 `deploy/subhub-gateway.service` 安装到 `/etc/systemd/system/`，按可用内存设置网关资源上限。先运行 `systemd-analyze verify`，再执行 `systemctl daemon-reload` 和 `systemctl enable --now subhub-gateway-control subhub-gateway`。网站重启时这两个单元会跟随重启，网关连接会中断。控制服务套接字在 `/run/subhub-gateway-control/policy.sock`，父目录只允许服务用户及专用组遍历。套接字不可用时不会回退到 TCP。
+5. 确认服务均正常，受限套接字无授权请求返回 403，网关账号不能读取网站数据库。仅在确定对外试用时才绑定业务地址并按需放行网关 TCP 端口。站点 443 的防火墙和证书设置保持不变。不要输出策略正文、订阅内容、密钥或主机信息。
+
+可使用 `deploy/gateway-smoke.py` 检查同机运行环境。进入已发布的 `app` 目录，使用网站虚拟环境的 Python 从标准输入执行该脚本。它会在临时目录创建独立数据库、专用测试账号、证书、套接字和本地模拟上游，启动临时网关与内核，验证撤销与重新授权，然后清理。它不修改正式账号，也不能代替对常驻服务的检查。
 
 ## 只接入测试账号
 
 在订阅站使用网站的服务用户、工作目录、虚拟环境和数据库环境变量运行以下命令，用实际网关域名、端口和专用测试账号代替示例值。
 
 ```sh
-python manage.py gateway gateway.example.com 443 --pilot test-user
+python manage.py gateway gateway.example.com 8443 --pilot test-user
 ```
 
 该命令只设置下发范围，不表示网关已经可用。执行后检查分配弹窗显示网关模式。不要拿已有正式账号试用。请按以下步骤验收。

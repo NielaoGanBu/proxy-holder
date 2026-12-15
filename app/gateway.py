@@ -1,4 +1,4 @@
-"""TLS admission and revocation on a dedicated host. Only a private mihomo handles proxy traffic."""
+"""TLS admission and revocation. Only a private mihomo handles proxy traffic."""
 import asyncio
 import hashlib
 import json
@@ -201,16 +201,24 @@ class Gateway:
             await self.core.stop()
 
 
+def control_client():
+    key = os.environ["SUBHUB_GATEWAY_KEY"]
+    if len(key) < 32:
+        raise ValueError("Invalid control key")
+    uds = os.environ.get("SUBHUB_CONTROL_SOCKET")
+    if uds is not None and not os.path.isabs(uds):
+        raise ValueError("Expected an absolute control socket path")
+    port = int(os.environ.get("SUBHUB_CONTROL_PORT", "8111"))
+    return httpx.AsyncClient(base_url=f"http://{LOOPBACK}:{port}", trust_env=False,
+                             transport=httpx.AsyncHTTPTransport(uds=uds, trust_env=False),
+                             headers={"Authorization": "Bearer " + key})
+
+
 async def serve():
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain(os.environ["SUBHUB_GATEWAY_CERT"], os.environ["SUBHUB_GATEWAY_PRIVATE_KEY"])
-    key = os.environ["SUBHUB_GATEWAY_KEY"]
-    if len(key) < 32:
-        raise ValueError("Invalid control key")
-    port = int(os.environ.get("SUBHUB_CONTROL_PORT", "8111"))
-    async with httpx.AsyncClient(base_url=f"http://{LOOPBACK}:{port}", trust_env=False,
-                                 headers={"Authorization": "Bearer " + key}) as control:
+    async with control_client() as control:
         gateway = Gateway(control)
         try:
             await gateway.sync()

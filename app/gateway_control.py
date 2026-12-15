@@ -1,4 +1,4 @@
-"""Private control service. Run separately on loopback behind a restricted SSH tunnel."""
+"""Private control service. Bind to a restricted Unix socket or a tunneled loopback port."""
 import hashlib
 import hmac
 import json

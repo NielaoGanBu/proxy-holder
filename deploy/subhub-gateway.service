@@ -1,17 +1,20 @@
 [Unit]
 Description=SubHub TLS node gateway
-After=network-online.target
-Wants=network-online.target
+After=network-online.target subhub-gateway-control.service
+Wants=network-online.target subhub-gateway-control.service
+PartOf=subhub.service
 
 [Service]
 User=subhub-gateway
 Group=subhub-gateway
-WorkingDirectory=/opt/subhub-gateway/app
+WorkingDirectory=/opt/subhub/app
+EnvironmentFile=/etc/subhub-gateway/control.env
 EnvironmentFile=/etc/subhub-gateway/gateway.env
-Environment=SUBHUB_GATEWAY_CORE=/opt/subhub-gateway/mihomo
+Environment=SUBHUB_CONTROL_SOCKET=/run/subhub-gateway-control/policy.sock
+Environment=SUBHUB_GATEWAY_CORE=/usr/local/bin/mihomo
 Environment=SUBHUB_GATEWAY_CERT=/etc/subhub-gateway/fullchain.pem
 Environment=SUBHUB_GATEWAY_PRIVATE_KEY=/etc/subhub-gateway/privkey.pem
-ExecStart=/opt/subhub-gateway/venv/bin/python gateway.py
+ExecStart=/opt/subhub/venv/bin/python gateway.py
 Restart=always
 RestartSec=3
 UMask=0077
@@ -23,8 +26,11 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-AmbientCapabilities=CAP_NET_BIND_SERVICE
+InaccessiblePaths=/opt/subhub/data
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+CPUWeight=25
+TasksMax=256
 
 [Install]
 WantedBy=multi-user.target
