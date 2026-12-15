@@ -22,9 +22,9 @@
 ## 目录
 
 - `app/main.py` 路由与 API（FastAPI）；`app/engine.py` 订阅拉取、测速循环、告警；`app/subgen.py` 订阅生成与覆写合并；`app/links.py` 分享链接解析；`app/db.py` SQLite（含简单迁移）；`app/mailer.py` SMTP；`app/manage.py` 创建管理员。
-- `app/static/` 原生 JS 前端，无构建步骤。`/` 是展示首页（`home.html/css/js`，动效用 `vendor/` 里固定版本的 GSAP + ScrollTrigger），控制台在 `/app`（`index.html` + `app.js`）。改了 `app.js` / `style.css` 要同步把 `index.html` 里的 `?v=N` 加一，改了 `home.css` / `home.js` 同样要把 `home.html` 里的 `?v=N` 加一，避免浏览器缓存。
+- `app/static/` 原生 JS 前端，无构建步骤。`/` 是展示首页（`home.html/css/js`，原生滚动驱动六幕导览），控制台在 `/app`（`index.html` + `app.js`）。改了 `app.js` / `style.css` 要同步把 `index.html` 里的 `?v=N` 加一，改了 `home.css` / `home.js` 同样要把 `home.html` 里的 `?v=N` 加一，避免浏览器缓存。
 - 首页配色、字体、圆角沿用控制台 `style.css` 的 `:root` token，两边改色要一起改。
-- 首页大标题（`.hero-title` / `.sec-title` / `.cta-title`）用思源宋体 Black，`app/static/fonts/` 里只放了这些标题用到的字。改了标题文案要跑 `python3 scripts/build_display_font.py`，再把 `home.css` 和 `home.html` 里字体 URL 的 `?v=N` 一起加一（`tests/test_display_font.py` 会检查）。正文和控制台继续用系统字体。
+- 首页标题、正文和控制台均使用系统无衬线字体。首页首次访问默认浅色，手动切换后记住偏好，控制台跟随系统。
 - `deploy/` 部署文件；`examples/` 覆写示例；`scripts/` 开发用脚本；`tests/` pytest。
 
 ## 开发与验证
@@ -32,7 +32,7 @@
 - 本机 Python 是 3.9 且缺 `hashlib.scrypt`，测试在服务器的 venv（Python 3.13）或 CI 里跑：`pytest -q tests`。
 - 改订阅生成 / 规则相关逻辑时，除了单测，用 `mihomo -t` 校验生成的配置；需要验证实际分流时，在服务器上起一个临时 mihomo（mixed-port 17890）走代理发请求，看日志里的 `match ... using ...`，测完杀掉进程、删临时目录。
 - 看 UI 时不要碰线上数据：把数据库 `.backup` 到临时目录，起一个 `SUBHUB_NO_LOOP=1`、`SUBHUB_MIHOMO_API` 指向无效地址、`SUBHUB_MIHOMO_DIR` 指向临时目录的演示实例（127.0.0.1:8101），通过 SSH 隧道在本机 localhost 打开，测完清理。
-- 界面文案用中文；设计 token 在 `style.css` 的 `:root`，深色模式跟随系统，注意对比度（WCAG AA）。
+- 界面文案用中文；设计 token 在 `style.css` 的 `:root`，注意对比度（WCAG AA）。
 
 ## 产品约定（用户已确认）
 

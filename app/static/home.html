@@ -1,308 +1,1240 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<meta name="description" content="Babel Host 把多个机场订阅和自建节点合成一条订阅链接，分流规则写在云端，客户端自动同步。">
-<title>Babel Host · 订阅中心</title>
-<link rel="icon" href="/static/favicon.svg?v=1" type="image/svg+xml">
-<link rel="preload" href="/static/fonts/noto-serif-sc-black.woff2?v=1" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/home.css?v=11">
-</head>
-<body>
-
-<header class="nav" id="nav">
-  <a class="brand" href="/"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="26" height="26"><span>Babel Host</span></a>
-  <nav class="nav-links" aria-label="页面导航">
-    <a href="#merge">订阅合一</a>
-    <a href="#rules">云端规则</a>
-    <a href="#monitor">节点监控</a>
-    <a href="#download">客户端</a>
-  </nav>
-  <div class="nav-actions">
-    <a class="btn ghost" href="/app" data-login>登录</a>
-    <a class="btn primary" href="#register" data-register>注册</a>
-  </div>
-</header>
-
-<main>
-<!-- ============ 首屏：散落的订阅收进深曜石终端卡 ============ -->
-<section class="hero" id="top">
-  <div class="hero-pin">
-    <div class="hero-copy">
-      <p class="eyebrow">SUBSCRIPTION HUB &amp; CLOUD ROUTING</p>
-      <h1 class="hero-title"><span class="line">多份订阅，</span><span class="line">合成<em>一条链接</em></span></h1>
-      <div class="hero-more">
-        <p class="hero-sub">机场订阅、自建节点放进同一个地方；分流规则写在云端，FlClash、Clash Verge Rev、Mihomo Party 导入一次，以后自动同步。</p>
-        <div class="hero-actions">
-          <a class="btn primary lg" href="/app" data-login>登录控制台</a>
-          <a class="btn lg" href="#merge">看看怎么用</a>
-        </div>
-      </div>
-    </div>
-
-    <div class="stage" aria-label="多个订阅来源合成一条订阅链接">
-      <svg class="stage-wires" viewBox="0 0 1180 280" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M180 38 C275 38 295 112 348 124"/>
-        <path d="M255 104 C300 104 312 132 348 135"/>
-        <path d="M180 176 C275 176 300 148 348 145"/>
-        <path d="M255 242 C300 242 308 166 348 156"/>
-        <path d="M1000 38 C905 38 885 112 832 124"/>
-        <path d="M925 104 C880 104 868 132 832 135"/>
-        <path d="M1000 176 C905 176 880 148 832 145"/>
-        <path d="M925 242 C880 242 872 166 832 156"/>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      name="description"
+      content="Babel Host 把多个机场订阅和自建节点合成一条链接。在线编辑云端规则，查看节点延迟和告警，下载 Android、Windows 与 macOS 客户端。"
+    />
+    <title>Babel Host · 订阅中心</title>
+    <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml" />
+    <link rel="stylesheet" href="/static/home.css?v=12" />
+    <script defer src="/static/home.js?v=9"></script>
+  </head>
+  <body>
+    <div id="phs">
+      <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+        <defs>
+          <symbol id="i-download" viewBox="0 0 24 24">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3" />
+          </symbol>
+          <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6" /></symbol>
+          <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v17m-6-6 6 6 6-6" /></symbol>
+          <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 .3-10A6 6 0 0 1 19 10a4 4 0 0 1-1 8Z" /></symbol>
+          <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zm0 10 9-5m-9 5L3 7m9 5v10M8 5l9 5" /></symbol>
+          <symbol id="i-network" viewBox="0 0 24 24">
+            <path d="M8 3h8v6H8zM2 15h8v6H2zm12 0h8v6h-8zM12 9v3m-6 3v-3h12v3" />
+          </symbol>
+          <symbol id="i-layers" viewBox="0 0 24 24"><path d="m2 8 10-5 10 5-10 5zm0 4 10 5 10-5M2 16l10 5 10-5" /></symbol>
+          <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m14 2-11 12h8l-1 8L21 9h-8Z" /></symbol>
+          <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H3zm6 10v-7h6v7" /></symbol>
+          <symbol id="i-copy" viewBox="0 0 24 24">
+            <path d="M10 8h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2v-9q0-2 2-2ZM4 16q-1 0-1-2V5q0-2 2-2h9q2 0 2 2" />
+          </symbol>
+          <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 4h18l-7 8v6l-4 2v-8Z" /></symbol>
+          <symbol id="i-edit" viewBox="0 0 24 24"><path d="m15 5 4 4m-15 11 1-5L17 3q1-1 2 0l2 2q1 1 0 2L9 19Z" /></symbol>
+          <symbol id="i-sort" viewBox="0 0 24 24"><path d="M6 4v16m-4-4 4 4 4-4m8 4V4m-4 4 4-4 4 4" /></symbol>
+          <symbol id="i-route" viewBox="0 0 24 24">
+            <path
+              d="M5 7a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm0 0v3q0 2 3 2h8q3 0 3 3v2m0 5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"
+            />
+          </symbol>
+          <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18" /></symbol>
+          <symbol id="i-windows" viewBox="0 0 24 24"><path d="M3 4h8v7H3zm10 0h8v7h-8zM3 13h8v7H3zm10 0h8v7h-8z" /></symbol>
+          <symbol id="i-android" viewBox="0 0 24 24">
+            <path d="M3 16a9 9 0 0 1 18 0zm5-8L5 4m11 4 3-4M8 12h.1m7.9 0h.1M3 19h18" />
+          </symbol>
+          <symbol id="i-apple" viewBox="0 0 24 24">
+            <path d="M17 2q-4 .5-4.5 4Q16.5 6 17 2ZM12 8C3 3 1 14 7 21q1 1 3 0t4 0q2 1 3 0 2-2 3-5-6-3-1-7-2-4-7-1Z" />
+          </symbol>
+          <symbol id="i-signal" viewBox="0 0 24 24"><path d="M3 20v-3m5 3v-7m5 7V8m5 12V4" /></symbol>
+          <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 9q10-9 20 0M6 13q6-6 12 0m-8 4q2-2 4 0m-2 3h.1" /></symbol>
+          <symbol id="i-battery" viewBox="0 0 24 24"><path d="M2 7h17v10H2zm20 4v2M5 10h10v4H5z" /></symbol>
+          <symbol id="i-settings" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zm5 10h4v4h-4z" /></symbol>
+          <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10m-6-7a9 9 0 1 0 12 0" /></symbol>
+          <symbol id="i-speed" viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0ZM12 14l5-6m-6 7h2" /></symbol>
+          <symbol id="i-video" viewBox="0 0 24 24"><path d="M3 6h13v12H3zm13 4 5-3v10l-5-3" /></symbol>
+          <symbol id="i-globe" viewBox="0 0 24 24">
+            <path d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20ZM2 12h20m-10-10q-8 10 0 20 8-10 0-20Z" />
+          </symbol>
+          <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 2 9 4v6q-1 7-9 10-8-3-9-10V6zm-4 10 3 3 5-6" /></symbol>
+          <symbol id="i-lock" viewBox="0 0 24 24"><path d="M5 10h14v11H5zm3 0V7a4 4 0 0 1 8 0v3m-4 4v3" /></symbol>
+          <symbol id="i-user" viewBox="0 0 24 24">
+            <path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM4 21a8 6 0 0 1 16 0Z" />
+          </symbol>
+          <symbol id="i-play" viewBox="0 0 24 24">
+            <path
+              fill="currentColor"
+              stroke="none"
+              d="M5.5 4.6Q5.5 1.6 8.3 3.1L21 10.5Q23.4 12 21 13.5L8.3 20.9Q5.5 22.4 5.5 19.4Z"
+            />
+          </symbol>
+          <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="4.5" d="M7.5 5.5v13m9-13v13" /></symbol>
+          <symbol id="i-prev" viewBox="0 0 24 24"><path stroke-width="2.3" d="m15 5-7 7 7 7" /></symbol>
+          <symbol id="i-next" viewBox="0 0 24 24"><path stroke-width="2.3" d="m9 5 7 7-7 7" /></symbol>
+          <symbol id="i-redo" viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10a9 9 0 1 1 .5 6" /></symbol>
+          <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19" /></symbol>
+          <symbol id="logo-dark" viewBox="0 0 64 64">
+            <defs>
+              <linearGradient id="dark-f0" gradientUnits="userSpaceOnUse" x1="4" y1="35.667" x2="56" y2="62">
+                <stop offset="0" stop-color="#e8f3ff" stop-opacity="1" />
+                <stop offset="0.25" stop-color="#cedff5" stop-opacity="1" />
+                <stop offset="0.5" stop-color="#a5bcda" stop-opacity="1" />
+                <stop offset="0.75" stop-color="#829ab9" stop-opacity="1" />
+                <stop offset="1" stop-color="#697f9f" stop-opacity="1" />
+              </linearGradient>
+              <linearGradient id="dark-b0" gradientUnits="userSpaceOnUse" x1="4" y1="53.333" x2="60" y2="41.667">
+                <stop offset="0" stop-color="#a6bdd5" stop-opacity="1" />
+                <stop offset="0.5" stop-color="#67819f" stop-opacity="1" />
+                <stop offset="1" stop-color="#485e7a" stop-opacity="1" />
+              </linearGradient>
+              <clipPath id="dark-c0">
+                <path
+                  d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                  fill="white"
+                />
+              </clipPath>
+              <linearGradient id="dark-f1" gradientUnits="userSpaceOnUse" x1="12" y1="19.667" x2="48" y2="47.333">
+                <stop offset="0" stop-color="#faffff" stop-opacity="1" />
+                <stop offset="0.25" stop-color="#f5faff" stop-opacity="1" />
+                <stop offset="0.5" stop-color="#e0ebfa" stop-opacity="1" />
+                <stop offset="0.75" stop-color="#cadaee" stop-opacity="1" />
+                <stop offset="1" stop-color="#b5c7de" stop-opacity="1" />
+              </linearGradient>
+              <linearGradient id="dark-b1" gradientUnits="userSpaceOnUse" x1="12" y1="32" x2="52" y2="25.667">
+                <stop offset="0" stop-color="#cde3f5" stop-opacity="1" />
+                <stop offset="0.5" stop-color="#94afc5" stop-opacity="1" />
+                <stop offset="1" stop-color="#657e99" stop-opacity="1" />
+              </linearGradient>
+              <clipPath id="dark-c1">
+                <path
+                  d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                  fill="white"
+                />
+              </clipPath>
+              <linearGradient id="dark-f2" gradientUnits="userSpaceOnUse" x1="20" y1="5" x2="40" y2="26">
+                <stop offset="0" stop-color="#a2ffea" stop-opacity="1" />
+                <stop offset="0.25" stop-color="#70efd4" stop-opacity="1" />
+                <stop offset="0.5" stop-color="#44dbbc" stop-opacity="1" />
+                <stop offset="0.75" stop-color="#27b6a5" stop-opacity="1" />
+                <stop offset="1" stop-color="#11968e" stop-opacity="1" />
+              </linearGradient>
+              <linearGradient id="dark-b2" gradientUnits="userSpaceOnUse" x1="20" y1="12" x2="44" y2="11">
+                <stop offset="0" stop-color="#44c7b6" stop-opacity="1" />
+                <stop offset="0.5" stop-color="#158d85" stop-opacity="1" />
+                <stop offset="1" stop-color="#0b6769" stop-opacity="1" />
+              </linearGradient>
+              <clipPath id="dark-c2">
+                <path
+                  d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                  fill="white"
+                />
+              </clipPath>
+            </defs>
+            <g clip-path="url(#dark-c0)">
+              <path
+                d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                fill="url(#dark-f0)"
+              />
+            </g>
+            <g clip-path="url(#dark-c1)">
+              <path
+                d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                fill="url(#dark-f1)"
+              />
+            </g>
+            <g clip-path="url(#dark-c2)">
+              <path
+                d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                fill="url(#dark-f2)"
+              />
+            </g>
+          </symbol>
+          <symbol id="logo-light" viewBox="0 0 64 64">
+            <defs>
+              <linearGradient id="light-f0" gradientUnits="userSpaceOnUse" x1="4" y1="35.667" x2="56" y2="62">
+                <stop offset="0" stop-color="#4f6784" stop-opacity="1" />
+                <stop offset="0.5" stop-color="#263b56" stop-opacity="1" />
+                <stop offset="1" stop-color="#11243c" stop-opacity="1" />
+              </linearGradient>
+              <linearGradient id="light-b0" gradientUnits="userSpaceOnUse" x1="4" y1="53.333" x2="60" y2="41.667">
+                <stop offset="0" stop-color="#a6bdd5" stop-opacity="1" />
+                <stop offset="0.5" stop-color="#67819f" stop-opacity="1" />
+                <stop offset="1" stop-color="#485e7a" stop-opacity="1" />
+              </linearGradient>
+              <clipPath id="light-c0">
+                <path
+                  d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                  fill="white"
+                />
+              </clipPath>
+              <linearGradient id="light-f1" gradientUnits="userSpaceOnUse" x1="12" y1="19.667" x2="48" y2="47.333">
+                <stop offset="0" stop-color="#27425e" stop-opacity="1" />
+                <stop offset="0.5" stop-color="#142942" stop-opacity="1" />
+                <stop offset="1" stop-color="#09192d" stop-opacity="1" />
+              </linearGradient>
+              <linearGradient id="light-b1" gradientUnits="userSpaceOnUse" x1="12" y1="32" x2="52" y2="25.667">
+                <stop offset="0" stop-color="#cde3f5" stop-opacity="1" />
+                <stop offset="0.5" stop-color="#94afc5" stop-opacity="1" />
+                <stop offset="1" stop-color="#657e99" stop-opacity="1" />
+              </linearGradient>
+              <clipPath id="light-c1">
+                <path
+                  d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                  fill="white"
+                />
+              </clipPath>
+              <linearGradient id="light-f2" gradientUnits="userSpaceOnUse" x1="20" y1="5" x2="40" y2="26">
+                <stop offset="0" stop-color="#129a85" stop-opacity="1" />
+                <stop offset="0.5" stop-color="#008476" stop-opacity="1" />
+                <stop offset="1" stop-color="#00625e" stop-opacity="1" />
+              </linearGradient>
+              <linearGradient id="light-b2" gradientUnits="userSpaceOnUse" x1="20" y1="12" x2="44" y2="11">
+                <stop offset="0" stop-color="#44c7b6" stop-opacity="1" />
+                <stop offset="0.5" stop-color="#158d85" stop-opacity="1" />
+                <stop offset="1" stop-color="#0b6769" stop-opacity="1" />
+              </linearGradient>
+              <clipPath id="light-c2">
+                <path
+                  d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                  fill="white"
+                />
+              </clipPath>
+            </defs>
+            <g clip-path="url(#light-c0)">
+              <path
+                d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                fill="url(#light-f0)"
+              />
+            </g>
+            <g clip-path="url(#light-c1)">
+              <path
+                d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                fill="url(#light-f1)"
+              />
+            </g>
+            <g clip-path="url(#light-c2)">
+              <path
+                d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                fill="url(#light-f2)"
+              />
+            </g>
+          </symbol>
+          <symbol id="logo-app" viewBox="0 0 1024 1024">
+            <defs>
+              <radialGradient
+                id="app-ink"
+                gradientUnits="userSpaceOnUse"
+                cx="0"
+                cy="0"
+                r="1"
+                gradientTransform="translate(330 32) scale(895 1030)"
+              >
+                <stop offset="0" stop-color="#152340" stop-opacity="1" />
+                <stop offset=".63" stop-color="#0B1120" stop-opacity="1" />
+                <stop offset="1" stop-color="#070B14" stop-opacity="1" />
+              </radialGradient>
+              <linearGradient id="app-lip" gradientUnits="userSpaceOnUse" x1="150" y1="0" x2="716" y2="1024">
+                <stop offset="0" stop-color="#e6f7ff" stop-opacity=".23" />
+                <stop offset=".36" stop-color="#bdd5ff" stop-opacity=".03" />
+                <stop offset="1" stop-color="#6991ba" stop-opacity=".04" />
+              </linearGradient>
+            </defs>
+            <rect width="1024" height="1024" fill="url(#app-ink)" />
+            <rect width="1022" height="1022" fill="none" x="1" y="1" stroke="url(#app-lip)" stroke-width="2" />
+            <g transform="translate(152 134) scale(11.25)">
+              <defs>
+                <filter id="app-soft" x="-60%" y="-120%" width="220%" height="350%" color-interpolation-filters="sRGB">
+                  <feGaussianBlur stdDeviation="1.68" />
+                </filter>
+                <filter id="app-ao" x="-60%" y="-120%" width="220%" height="350%" color-interpolation-filters="sRGB">
+                  <feGaussianBlur stdDeviation="0.62" />
+                </filter>
+                <filter id="app-spill" x="-60%" y="-120%" width="220%" height="350%" color-interpolation-filters="sRGB">
+                  <feGaussianBlur stdDeviation="1.45" />
+                </filter>
+                <linearGradient id="app-f0" gradientUnits="userSpaceOnUse" x1="4" y1="35.667" x2="56" y2="62">
+                  <stop offset="0" stop-color="#e8f3ff" stop-opacity="1" />
+                  <stop offset="0.25" stop-color="#cedff5" stop-opacity="1" />
+                  <stop offset="0.5" stop-color="#a5bcda" stop-opacity="1" />
+                  <stop offset="0.75" stop-color="#829ab9" stop-opacity="1" />
+                  <stop offset="1" stop-color="#697f9f" stop-opacity="1" />
+                </linearGradient>
+                <linearGradient id="app-b0" gradientUnits="userSpaceOnUse" x1="4" y1="53.333" x2="60" y2="41.667">
+                  <stop offset="0" stop-color="#a6bdd5" stop-opacity="1" />
+                  <stop offset="0.5" stop-color="#67819f" stop-opacity="1" />
+                  <stop offset="1" stop-color="#485e7a" stop-opacity="1" />
+                </linearGradient>
+                <clipPath id="app-c0">
+                  <path
+                    d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                    fill="white"
+                  />
+                </clipPath>
+                <linearGradient id="app-shape0" gradientUnits="userSpaceOnUse" x1="4" y1="53.333" x2="9" y2="68.333">
+                  <stop offset="0" stop-color="#082847" stop-opacity=".19" />
+                  <stop offset=".24" stop-color="#294167" stop-opacity=".06" />
+                  <stop offset=".46" stop-color="#385370" stop-opacity="0" />
+                  <stop offset=".75" stop-color="#fafcff" stop-opacity=".05" />
+                  <stop offset="1" stop-color="#294567" stop-opacity=".07" />
+                </linearGradient>
+                <linearGradient id="app-tint0" gradientUnits="userSpaceOnUse" x1="4" y1="53.333" x2="6.4" y2="60.533">
+                  <stop offset="0" stop-color="#e9f6ff" stop-opacity="0.22" />
+                  <stop offset=".38" stop-color="#e9f6ff" stop-opacity=".13" />
+                  <stop offset="1" stop-color="#e9f6ff" stop-opacity="0" />
+                </linearGradient>
+                <linearGradient id="app-oc0" gradientUnits="userSpaceOnUse" x1="5" y1="53.632999999999996" x2="7.1" y2="59.933">
+                  <stop offset="0" stop-color="#062d4c" stop-opacity=".27" />
+                  <stop offset=".36" stop-color="#133254" stop-opacity=".1" />
+                  <stop offset="1" stop-color="#132945" stop-opacity="0" />
+                </linearGradient>
+                <linearGradient id="app-glint0" gradientUnits="userSpaceOnUse" x1="4" y1="53.333" x2="60" y2="34.667">
+                  <stop offset="0" stop-color="#fff" stop-opacity=".66" />
+                  <stop offset=".18" stop-color="#fff" stop-opacity=".99" />
+                  <stop offset=".56" stop-color="#f6ffff" stop-opacity=".25" />
+                  <stop offset=".93" stop-color="#fbffff" stop-opacity=".88" />
+                  <stop offset="1" stop-color="#fff" stop-opacity=".45" />
+                </linearGradient>
+                <linearGradient id="app-f1" gradientUnits="userSpaceOnUse" x1="12" y1="19.667" x2="48" y2="47.333">
+                  <stop offset="0" stop-color="#faffff" stop-opacity="1" />
+                  <stop offset="0.25" stop-color="#f5faff" stop-opacity="1" />
+                  <stop offset="0.5" stop-color="#e0ebfa" stop-opacity="1" />
+                  <stop offset="0.75" stop-color="#cadaee" stop-opacity="1" />
+                  <stop offset="1" stop-color="#b5c7de" stop-opacity="1" />
+                </linearGradient>
+                <linearGradient id="app-b1" gradientUnits="userSpaceOnUse" x1="12" y1="32" x2="52" y2="25.667">
+                  <stop offset="0" stop-color="#cde3f5" stop-opacity="1" />
+                  <stop offset="0.5" stop-color="#94afc5" stop-opacity="1" />
+                  <stop offset="1" stop-color="#657e99" stop-opacity="1" />
+                </linearGradient>
+                <clipPath id="app-c1">
+                  <path
+                    d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                    fill="white"
+                  />
+                </clipPath>
+                <linearGradient id="app-shape1" gradientUnits="userSpaceOnUse" x1="12" y1="32" x2="17" y2="47">
+                  <stop offset="0" stop-color="#082847" stop-opacity=".19" />
+                  <stop offset=".24" stop-color="#294167" stop-opacity=".06" />
+                  <stop offset=".46" stop-color="#385370" stop-opacity="0" />
+                  <stop offset=".75" stop-color="#fafcff" stop-opacity=".05" />
+                  <stop offset="1" stop-color="#294567" stop-opacity=".07" />
+                </linearGradient>
+                <linearGradient id="app-tint1" gradientUnits="userSpaceOnUse" x1="12" y1="32" x2="14.4" y2="39.2">
+                  <stop offset="0" stop-color="#56f9d6" stop-opacity="0.6" />
+                  <stop offset=".38" stop-color="#56f9d6" stop-opacity=".13" />
+                  <stop offset="1" stop-color="#56f9d6" stop-opacity="0" />
+                </linearGradient>
+                <linearGradient id="app-oc1" gradientUnits="userSpaceOnUse" x1="13" y1="32.3" x2="15.1" y2="38.6">
+                  <stop offset="0" stop-color="#062d4c" stop-opacity=".27" />
+                  <stop offset=".36" stop-color="#133254" stop-opacity=".1" />
+                  <stop offset="1" stop-color="#132945" stop-opacity="0" />
+                </linearGradient>
+                <linearGradient id="app-glint1" gradientUnits="userSpaceOnUse" x1="12" y1="32" x2="52" y2="18.667">
+                  <stop offset="0" stop-color="#fff" stop-opacity=".66" />
+                  <stop offset=".18" stop-color="#fff" stop-opacity=".99" />
+                  <stop offset=".56" stop-color="#f6ffff" stop-opacity=".25" />
+                  <stop offset=".93" stop-color="#fbffff" stop-opacity=".88" />
+                  <stop offset="1" stop-color="#fff" stop-opacity=".45" />
+                </linearGradient>
+                <linearGradient id="app-f2" gradientUnits="userSpaceOnUse" x1="20" y1="5" x2="40" y2="26">
+                  <stop offset="0" stop-color="#a2ffea" stop-opacity="1" />
+                  <stop offset="0.25" stop-color="#70efd4" stop-opacity="1" />
+                  <stop offset="0.5" stop-color="#44dbbc" stop-opacity="1" />
+                  <stop offset="0.75" stop-color="#27b6a5" stop-opacity="1" />
+                  <stop offset="1" stop-color="#11968e" stop-opacity="1" />
+                </linearGradient>
+                <linearGradient id="app-b2" gradientUnits="userSpaceOnUse" x1="20" y1="12" x2="44" y2="11">
+                  <stop offset="0" stop-color="#44c7b6" stop-opacity="1" />
+                  <stop offset="0.5" stop-color="#158d85" stop-opacity="1" />
+                  <stop offset="1" stop-color="#0b6769" stop-opacity="1" />
+                </linearGradient>
+                <clipPath id="app-c2">
+                  <path
+                    d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                    fill="white"
+                  />
+                </clipPath>
+                <linearGradient id="app-shape2" gradientUnits="userSpaceOnUse" x1="23" y1="9" x2="40" y2="21">
+                  <stop offset="0" stop-color="#fff" stop-opacity=".25" />
+                  <stop offset=".32" stop-color="#ffffff" stop-opacity="0" />
+                  <stop offset="1" stop-color="#00605e" stop-opacity=".13" />
+                </linearGradient>
+                <linearGradient id="app-glint2" gradientUnits="userSpaceOnUse" x1="20" y1="12" x2="44" y2="4">
+                  <stop offset="0" stop-color="#fff" stop-opacity=".66" />
+                  <stop offset=".18" stop-color="#fff" stop-opacity=".99" />
+                  <stop offset=".56" stop-color="#f6ffff" stop-opacity=".25" />
+                  <stop offset=".93" stop-color="#fbffff" stop-opacity=".88" />
+                  <stop offset="1" stop-color="#fff" stop-opacity=".45" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                fill="#010718"
+                opacity=".68"
+                transform="translate(.3 2.1)"
+                filter="url(#app-soft)"
+              />
+              <path
+                d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                fill="#010516"
+                opacity=".8"
+                transform="translate(0 1.3900000000000001)"
+                filter="url(#app-ao)"
+              />
+              <path
+                d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                fill="url(#app-b0)"
+                transform="translate(0 0.85)"
+              />
+              <g clip-path="url(#app-c0)">
+                <path
+                  d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                  fill="url(#app-f0)"
+                />
+                <path
+                  d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                  fill="url(#app-shape0)"
+                />
+                <path
+                  d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                  fill="url(#app-tint0)"
+                />
+                <path d="M11 0H54V64H11Z" fill="url(#app-oc0)" filter="url(#app-soft)" opacity=".8" />
+                <path
+                  d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                  fill="none"
+                  stroke="url(#app-glint0)"
+                  stroke-width="0.27"
+                />
+                <path
+                  d="M4 54.583Q4 53.333 5.186 52.938L58.814 35.062Q60 34.667 60 35.917L60 50.75Q60 52 59.116 52.884L52.884 59.116Q52 60 50.75 60L5.25 60Q4 60 4 58.75Z"
+                  fill="none"
+                  stroke="white"
+                  stroke-width=".6"
+                  transform="translate(.12 .47)"
+                  opacity="0.15"
+                />
+              </g>
+              <path
+                d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                fill="#010718"
+                opacity=".68"
+                transform="translate(.3 2.1)"
+                filter="url(#app-soft)"
+              />
+              <path
+                d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                fill="#010516"
+                opacity=".8"
+                transform="translate(0 1.3900000000000001)"
+                filter="url(#app-ao)"
+              />
+              <path
+                d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                fill="url(#app-b1)"
+                transform="translate(0 0.85)"
+              />
+              <g clip-path="url(#app-c1)">
+                <path
+                  d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                  fill="url(#app-f1)"
+                />
+                <path
+                  d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                  fill="url(#app-shape1)"
+                />
+                <path
+                  d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                  fill="url(#app-tint1)"
+                />
+                <path d="M19 0H46V64H19Z" fill="url(#app-oc1)" filter="url(#app-soft)" opacity=".8" />
+                <path
+                  d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                  fill="none"
+                  stroke="url(#app-glint1)"
+                  stroke-width="0.27"
+                />
+                <path
+                  d="M12 33.24Q12 32 13.176 31.608L50.824 19.059Q52 18.667 52 19.907L52 30.76Q52 32 50.824 32.392L13.176 44.941Q12 45.333 12 44.093Z"
+                  fill="none"
+                  stroke="white"
+                  stroke-width=".6"
+                  transform="translate(.12 .47)"
+                  opacity="0.15"
+                />
+              </g>
+              <path
+                d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                fill="#010718"
+                opacity=".68"
+                transform="translate(.3 2.1)"
+                filter="url(#app-soft)"
+              />
+              <path
+                d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                fill="#010516"
+                opacity=".8"
+                transform="translate(0 1.3900000000000001)"
+                filter="url(#app-ao)"
+              />
+              <path
+                d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                fill="#31e8ca"
+                transform="translate(0 1.1)"
+                filter="url(#app-spill)"
+                opacity="0.145"
+              />
+              <path
+                d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                fill="url(#app-b2)"
+                transform="translate(0 0.85)"
+              />
+              <g clip-path="url(#app-c2)">
+                <path
+                  d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                  fill="url(#app-f2)"
+                />
+                <path
+                  d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                  fill="url(#app-shape2)"
+                />
+                <path
+                  d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                  fill="none"
+                  stroke="url(#app-glint2)"
+                  stroke-width="0.27"
+                />
+                <path
+                  d="M20 13.38Q20 12 20.976 11.024L27.024 4.976Q28 4 29.38 4L42.62 4Q44 4 44 5.38L44 14.62Q44 16 42.691 16.436L21.309 23.564Q20 24 20 22.62Z"
+                  fill="none"
+                  stroke="white"
+                  stroke-width=".6"
+                  transform="translate(.12 .47)"
+                  opacity="0.15"
+                />
+              </g>
+            </g>
+          </symbol>
+          <linearGradient id="facetA" x1="0" y1="0" x2=".3" y2="1">
+            <stop stop-color="#72f6db" stop-opacity=".55" />
+            <stop offset=".25" stop-color="#3488a5" stop-opacity=".38" />
+            <stop offset="1" stop-color="#12233b" stop-opacity="0" />
+          </linearGradient>
+          <linearGradient id="facetB" x1=".86" y1=".17" x2=".6" y2="1">
+            <stop stop-color="#98c7ff" stop-opacity=".5" />
+            <stop offset=".27" stop-color="#4268bd" stop-opacity=".35" />
+            <stop offset="1" stop-color="#223050" stop-opacity="0" />
+          </linearGradient>
+          <linearGradient id="lip" x1="0" y1="0" x2="1" y2=".2">
+            <stop stop-color="#849dff" stop-opacity=".06" />
+            <stop offset=".34" stop-color="#9ec8ff" stop-opacity=".82" />
+            <stop offset=".56" stop-color="#e9ffff" stop-opacity=".76" />
+            <stop offset=".76" stop-color="#65edda" stop-opacity=".93" />
+            <stop offset="1" stop-color="#5ee3c1" stop-opacity=".14" />
+          </linearGradient>
+          <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+            <stop stop-color="#0a101e" stop-opacity="0" />
+            <stop offset="1" stop-color="#0a101e" stop-opacity=".82" />
+          </linearGradient>
+          <linearGradient id="rim" x1="0" y1="0" x2=".8" y2="1">
+            <stop stop-color="#d8f6ff" />
+            <stop offset=".18" stop-color="#85c6ff" />
+            <stop offset=".45" stop-color="#5b85bf" />
+            <stop offset=".66" stop-color="#beafff" />
+            <stop offset=".8" stop-color="#6ee4e5" />
+            <stop offset="1" stop-color="#5ee3c1" />
+          </linearGradient>
+          <symbol id="architecture" viewBox="0 0 1440 760" preserveAspectRatio="none">
+            <path d="M0 344 278 548 682 702 662 760H0Z" fill="url(#facetB)" opacity=".34" />
+            <path d="M0 344 278 548 682 702" fill="none" stroke="url(#lip)" opacity=".32" />
+            <path d="M611 760 1082 541 1440 163V760Z" fill="url(#facetA)" opacity=".45" />
+            <path d="M611 760 1082 541 1440 163" fill="none" stroke="url(#lip)" opacity=".5" />
+            <path d="M1082 541 1440 163V760H1082Z" fill="url(#facetA)" opacity=".34" />
+            <path d="M-50 475 318 596 512 760H0Z" fill="url(#facetB)" opacity=".88" />
+            <path d="M-50 475 318 596 512 760" fill="none" stroke="url(#lip)" opacity=".75" />
+            <path d="M318 596 512 760H318Z" fill="url(#facetB)" opacity=".5" />
+            <path d="M-30 698 441 655 713 760H0Z" fill="url(#facetB)" />
+            <path d="M-30 698 441 655 713 760" stroke="url(#lip)" fill="none" />
+            <path d="M414 760 976 622 1500 398V760Z" fill="url(#facetA)" opacity=".9" />
+            <path d="M414 760 976 622 1500 398" stroke="url(#lip)" stroke-width="1.35" fill="none" />
+            <path d="M976 622 1500 398V760H976Z" fill="url(#facetB)" opacity=".6" />
+            <path d="M819 760 1130 622 1440 550V760Z" fill="url(#facetB)" />
+            <path d="M819 760 1130 622 1440 550" stroke="url(#lip)" fill="none" />
+            <path d="M1130 622 1440 550V760H1130Z" fill="url(#facetA)" opacity=".55" />
+            <path d="M318 596V760M976 622V760M1130 622V760M1082 541V760M441 655V760" stroke="#cffbff" opacity=".14" />
+            <path
+              d="M0 470 318 591 512 755M0 701 441 658 713 763M414 764 976 626 1500 402M819 764 1130 626 1440 554"
+              stroke="url(#lip)"
+              fill="none"
+              opacity=".22"
+            />
+            <path d="M0 615H1440V760H0Z" fill="url(#fade)" opacity=".6" />
+          </symbol>
+        </defs>
       </svg>
-      <div class="chips chips-a">
-        <div class="slot"><div class="chip"><b>机场 A</b><span>Clash YAML · 42 节点</span></div></div>
-        <div class="slot extra"><div class="chip"><b>ss://</b><span>自建 · 香港</span></div></div>
-        <div class="slot"><div class="chip"><b>机场 B</b><span>Base64 · 18 节点</span></div></div>
-        <div class="slot extra"><div class="chip"><b>vless://</b><span>Reality · 东京</span></div></div>
-      </div>
-      <div class="card-slot"><div class="link-card" id="link-card">
-        <div class="lc-head">
-          <span class="lc-k"><span class="lc-badge">SUB</span>你的订阅链接</span>
-          <span class="lc-live"><i></i>自动更新</span>
-        </div>
-        <div class="lc-url">
-          <span>https://sub.example.com/s/k7Qm…3fXa</span>
-          <button type="button" class="lc-copy">复制</button>
-        </div>
-        <div class="lc-meta">
-          <span data-hero-count="64"><b>64</b> 个节点</span>
-          <span><b>4</b> 个来源</span>
-          <span>自动选择</span>
-          <span>故障转移</span>
-        </div>
-      </div></div>
-      <div class="chips chips-b">
-        <div class="slot"><div class="chip"><b>hy2://</b><span>Hysteria2 · 新加坡</span></div></div>
-        <div class="slot extra"><div class="chip"><b>tuic://</b><span>自建 · 大阪</span></div></div>
-        <div class="slot extra"><div class="chip"><b>trojan://</b><span>自建 · 洛杉矶</span></div></div>
-        <div class="slot"><div class="chip"><b>socks5</b><span>住宅 IP · 经前置中转</span></div></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============ 订阅合一：左粘性来源 + 无框细线编号台账 ============ -->
-<section class="sec-band" id="merge" aria-labelledby="merge-h">
-  <div class="wrap merge">
-    <div class="merge-side">
-      <p class="sec-kicker">01 / AGGREGATION</p>
-      <h2 id="merge-h" class="sec-title">所有来源，<br>一处维护</h2>
-      <p class="sec-lead">节点由管理员统一添加。Babel Host 按设定的间隔自动拉取、解析，再按你排好的顺序合成每个人的订阅。</p>
-      <div class="panel sources-panel">
-        <div class="sp-head"><span>节点来源</span><span class="muted">共 64 个节点</span></div>
-        <ul class="sp-list">
-          <li><span class="dot ok"></span><span class="sp-name">机场 A</span><span class="tag">订阅</span><span class="num">42</span></li>
-          <li><span class="dot ok"></span><span class="sp-name">机场 B</span><span class="tag">订阅</span><span class="num">18</span></li>
-          <li><span class="dot ok"></span><span class="sp-name">自建节点</span><span class="tag">分享链接</span><span class="num">3</span></li>
-          <li><span class="dot chain"></span><span class="sp-name">住宅 IP</span><span class="tag">经前置中转</span><span class="num">1</span></li>
-        </ul>
-      </div>
-    </div>
-
-    <ul class="feature-list">
-      <li data-rise><span class="f-idx">01</span><h3>机场订阅</h3><p>Clash YAML、Base64、分享链接列表都能识别，按设定的间隔自动拉取，机场换了节点你不用管。</p></li>
-      <li data-rise><span class="f-idx">02</span><h3>自建节点</h3><p>直接粘贴 ss、vmess、vless（含 Reality）、trojan、hysteria2、tuic、anytls、socks5 分享链接，或者 Clash 的 proxies 片段。</p></li>
-      <li data-rise><span class="f-idx">03</span><h3>去掉假节点</h3><p>用正则排除机场塞进来的「剩余流量」「到期时间」「官网地址」这类信息节点。</p></li>
-      <li data-rise><span class="f-idx">04</span><h3>改名不怕刷新</h3><p>按原名记住你的重命名，机场更新订阅后名字照样保留。</p></li>
-      <li data-rise><span class="f-idx">05</span><h3>拖动排序</h3><p>自定义节点顺序，「自动选择」「故障转移」按你排好的顺序来。</p></li>
-      <li data-rise><span class="f-idx">06</span><h3>链式代理</h3><p>住宅 IP、落地节点可以勾选「经前置中转连接」；专用节点不参与自动选择，只在你点名时使用。</p></li>
-    </ul>
-  </div>
-</section>
-
-<!-- ============ 云端规则：暗色代码编辑器 × 实时域名判别仪 ============ -->
-<section class="sec-band" id="rules" aria-labelledby="rules-h">
-  <div class="wrap rules">
-    <div class="rules-head">
-      <p class="sec-kicker">02 / CLOUD RULES</p>
-      <h2 id="rules-h" class="sec-title" data-rise>规则写在云端，<br>设备自己来拿</h2>
-      <p class="sec-lead" data-rise>不用在每台设备上单独写覆写。在网页上改一次，客户端下次更新订阅时就拿到新规则。往下滚，看一条新规则写进去以后，哔哩哔哩的去向怎么变；也可以直接改着试。</p>
-    </div>
-
-    <div class="panel editor" data-rise>
-      <div class="ed-bar">
-        <span class="ed-title">分流规则</span>
-        <span class="ed-pill">YAML 覆写</span>
-        <span class="muted ed-hint">合并到你的订阅配置</span>
-      </div>
-      <div class="ed-body">
-        <label class="ed-code">
-          <span class="sr">覆写规则</span>
-          <textarea id="rule-src" spellcheck="false" rows="9">prepend-rules:
-  - DOMAIN-SUFFIX,openai.com,节点选择
-  - DOMAIN-SUFFIX,claude.ai,节点选择
-  - DOMAIN-KEYWORD,steam,DIRECT
-  - DOMAIN,nas.example.com,DIRECT</textarea>
-        </label>
-        <div class="ed-side">
-          <label class="field-label" for="rule-domain">访问的域名会走哪里</label>
-          <input id="rule-domain" value="www.bilibili.com" autocomplete="off" spellcheck="false" inputmode="url">
-          <div class="chips-row" id="rule-chips">
-            <button type="button">chat.openai.com</button>
-            <button type="button">www.bilibili.com</button>
-            <button type="button">store.steampowered.com</button>
-            <button type="button">github.com</button>
-            <button type="button">nas.example.com</button>
+      <main id="view" tabindex="-1" aria-label="Babel Host 产品演示">
+        <div id="film">
+          <span class="anchor" id="merge" aria-hidden="true"></span>
+          <span class="anchor" id="explode" aria-hidden="true"></span>
+          <span class="anchor" id="rules" aria-hidden="true"></span>
+          <span class="anchor" id="monitor" aria-hidden="true"></span>
+          <span class="anchor" id="client" aria-hidden="true"></span>
+          <span class="anchor" id="download" aria-hidden="true"></span>
+          <div class="pin sky">
+            <div class="grid"></div>
+            <svg class="tide" preserveAspectRatio="none" viewBox="0 0 1440 760" aria-hidden="true">
+              <use href="#architecture" />
+            </svg>
           </div>
-          <output class="verdict" id="rule-out" for="rule-src rule-domain">
-            <code class="v-rule">RULE-SET,cn</code>
-            <span class="v-target direct">DIRECT</span>
-          </output>
-          <p class="ed-note">你写的规则排在最前；没命中时依次走默认规则集：局域网直连、广告拦截、国内直连、国外走代理，最后由 MATCH 兜底。</p>
+          <div class="pin hud">
+            <header class="row between topbar">
+              <button class="wordmark" data-go="0">
+                <svg class="brand" viewBox="0 0 64 64" aria-hidden="true">
+                  <use class="markDark" href="#logo-dark" />
+                  <use class="markLight" href="#logo-light" />
+                </svg>
+                Babel Host
+              </button>
+              <nav aria-label="主导航">
+                <a href="#merge" data-go="0">订阅聚合</a>
+                <a href="#explode" data-go="1">全栈拆解</a>
+                <a href="#rules" data-go="2">云端规则</a>
+                <a href="#monitor" data-go="3">节点遥测</a>
+                <a href="#client" data-go="4">客户端</a>
+                <a href="#download" data-go="5">下载</a>
+              </nav>
+              <label class="compact">
+                <span>
+                  <b>章节</b>
+                  <svg class="ico"><use href="#i-next" /></svg>
+                </span>
+                <select aria-label="章节导航"></select>
+              </label>
+              <div class="row auth">
+                <button id="theme" aria-label="深色模式" aria-pressed="false">
+                  <svg class="ico moon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M20.6 14A9 9 0 0 1 10 3.4 9 9 0 1 0 20.6 14Z" />
+                  </svg>
+                  <svg class="ico sun" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4" />
+                    <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5" />
+                  </svg>
+                </button>
+                <a data-login href="/app">登录</a>
+                <button class="btn primary sm" data-register>注册</button>
+              </div>
+            </header>
+            <aside class="rail">
+              <span id="now" class="num">01</span>
+              <div class="dots"><i></i></div>
+              <span class="num">06</span>
+            </aside>
+            <div id="tour" role="group" aria-label="演示导览" inert data-state="idle">
+              <div class="timeline">
+                <div class="tourLabel" aria-live="polite" aria-atomic="true">
+                  <span class="mono" id="tourIndex"></span>
+                  <b id="tourName"></b>
+                </div>
+                <div class="segments" role="group" aria-label="跳转至指定幕"></div>
+              </div>
+              <div class="transport">
+                <button id="prev" aria-label="上一幕" title="上一幕">
+                  <svg class="ico" aria-hidden="true"><use href="#i-prev" /></svg>
+                </button>
+                <button id="toggle">
+                  <svg class="ico" aria-hidden="true"><use href="#i-pause" /></svg>
+                  <span>暂停</span>
+                </button>
+                <button id="next" aria-label="下一幕" title="下一幕">
+                  <svg class="ico" aria-hidden="true"><use href="#i-next" /></svg>
+                </button>
+                <button id="exit" aria-label="退出导览" title="退出导览">
+                  <svg class="ico" aria-hidden="true"><use href="#i-close" /></svg>
+                </button>
+              </div>
+            </div>
+            <div id="toast" role="status"></div>
+            <div id="tip" class="mono"></div>
+          </div>
+          <section class="scene pin live" aria-label="巨幕聚合">
+            <div class="screen">
+              <div class="composition">
+                <svg id="tracks" aria-hidden="true"></svg>
+                <div id="sources"></div>
+                <div class="hero">
+                  <h1>
+                    <span><b>多份订阅，</b></span>
+                    <span>
+                      <b>合成<em>一条链接</em></b>
+                    </span>
+                  </h1>
+                  <p>聚合机场与自建节点，云端规则同步到每一台设备。</p>
+                  <div class="row">
+                    <a class="btn primary" href="#download" data-go="5">
+                      <svg class="ico" aria-hidden="true"><use href="#i-download" /></svg>
+                      下载客户端
+                      <small data-version hidden></small>
+                    </a>
+                    <button class="btn watch" id="play" aria-label="观看演示">
+                      <span>
+                        <svg class="ico" aria-hidden="true"><use href="#i-play" /></svg>
+                      </span>
+                      观看演示
+                      <small class="mono">约 0:38</small>
+                    </button>
+                    <a class="btn secondary" data-login href="/app">
+                      登录控制台
+                      <svg class="ico" aria-hidden="true"><use href="#i-arrow" /></svg>
+                    </a>
+                  </div>
+                </div>
+                <article id="core" class="glass">
+                  <div class="row between coreHead">
+                    <div class="row">
+                      <svg class="app" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#logo-app" /></svg>
+                      <div>
+                        <h3>SubHub</h3>
+                        <small>聚合订阅</small>
+                      </div>
+                    </div>
+                    <span class="sync">正在汇聚</span>
+                  </div>
+                  <div class="count">
+                    已汇聚
+                    <b class="num">8</b>
+                    个节点
+                  </div>
+                  <button class="copy lc-copy" data-copy="url">
+                    <code>example.com · 示例订阅</code>
+                    <svg class="ico" aria-hidden="true"><use href="#i-copy" /></svg>
+                  </button>
+                </article>
+                <div class="feature">
+                  <div class="eyebrow">Subscription</div>
+                  <h2>从汇聚，<br /><em>到可控</em></h2>
+                  <p>来源再多，也只需要维护一条链接。</p>
+                  <div class="badges"></div>
+                </div>
+                <button class="hint" data-scroll="700">
+                  <svg class="ico" aria-hidden="true"><use href="#i-down" /></svg>
+                  向下滚动，看订阅如何汇聚
+                </button>
+              </div>
+            </div>
+          </section>
+          <section class="scene pin" id="exploded" aria-label="全栈拆解">
+            <div class="screen">
+              <div class="assembly">
+                <div class="stackHead">
+                  <div class="eyebrow">02　全栈拆解 · Exploded view</div>
+                  <h2>一条链接，<em>四层协作</em></h2>
+                </div>
+                <div class="bench">
+                  <div id="stage3d">
+                    <div class="scaleMark" aria-hidden="true"></div>
+                    <div id="footprint" aria-hidden="true"></div>
+                    <div id="jig"><div id="model"></div></div>
+                    <div id="leaders" aria-hidden="true"></div>
+                  </div>
+                  <div class="spread glass" role="group" aria-label="控制爆炸视图">
+                    <button id="fold">合拢</button>
+                    <button id="unfold">展开</button>
+                    <label for="spread">展开度</label>
+                    <input type="range" id="spread" min="0" max="100" step="1" value="100" />
+                    <output for="spread" class="mono" id="percent">100%</output>
+                  </div>
+                </div>
+                <div class="inspector">
+                  <div id="layerKeys" role="group" aria-label="层级索引"></div>
+                  <div class="detail glass">
+                    <div class="row between">
+                      <b id="partName"></b>
+                      <button id="overview">
+                        <svg class="ico" aria-hidden="true"><use href="#i-layers" /></svg>
+                        全景展开
+                      </button>
+                    </div>
+                    <p id="partText"></p>
+                    <div class="row between">
+                      <span id="metric"></span>
+                      <button id="drill">
+                        <span></span>
+                        <svg class="ico" aria-hidden="true"><use href="#i-arrow" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="scene pin" aria-label="云端规则">
+            <div class="screen">
+              <div class="chapter wrap">
+                <div class="center">
+                  <div class="eyebrow">03　Cloud rules</div>
+                  <h2>规则写在云端，<em>全端瞬时同步</em></h2>
+                </div>
+                <div class="editor glass">
+                  <div class="codePane">
+                    <div class="row between">
+                      <div class="row mono">
+                        <svg class="ico" aria-hidden="true"><use href="#i-code" /></svg>
+                        override.yaml
+                      </div>
+                      <button id="save" class="btn sm">
+                        <svg class="ico" aria-hidden="true"><use href="#i-cloud" /></svg>
+                        保存规则
+                      </button>
+                    </div>
+                    <div class="codeLines">
+                      <div><span>rules:</span></div>
+                      <div>　- RULE-SET,cn,DIRECT</div>
+                      <div><span>prepend-rules:</span></div>
+                      <div>
+                        <textarea
+                          id="edit"
+                          rows="2"
+                          spellcheck="false"
+                          aria-label="自定义规则"
+                          placeholder="向下滚动写入规则，或直接编辑"
+                        ></textarea>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="verdict">
+                    <div class="row between">
+                      <strong class="row">
+                        <svg class="ico" aria-hidden="true"><use href="#i-route" /></svg>
+                        域名判别
+                      </strong>
+                      <button id="reset" class="muted">恢复演示</button>
+                    </div>
+                    <div class="chips">
+                      <button class="on">video.example.com</button>
+                      <button>news.example.com</button>
+                    </div>
+                    <div class="match" aria-live="polite">
+                      <code>RULE-SET,cn</code>
+                      <strong>
+                        <svg class="ico" aria-hidden="true"><use href="#i-arrow" /></svg>
+                        <span>DIRECT</span>
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+                <svg class="pulses" viewBox="0 0 900 85" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <div class="devices"></div>
+              </div>
+            </div>
+          </section>
+          <section class="scene pin" aria-label="遥测告警">
+            <div class="screen">
+              <div class="chapter wrap">
+                <div class="center">
+                  <div class="eyebrow">04　Mihomo telemetry</div>
+                  <h2>哪个节点波动，<em>先一步告诉你</em></h2>
+                </div>
+                <div class="kpis">
+                  <div>
+                    <span>全部节点</span>
+                    <b>0</b>
+                  </div>
+                  <div class="green">
+                    <span>在线节点</span>
+                    <b>0</b>
+                  </div>
+                  <div class="orange">
+                    <span>异常节点</span>
+                    <b>0</b>
+                  </div>
+                  <div class="blue">
+                    <span>平均延迟</span>
+                    <b>0</b>
+                    <i>ms</i>
+                  </div>
+                </div>
+                <div class="monitor">
+                  <div class="glass table">
+                    <div class="row between">
+                      <h3>节点延迟</h3>
+                      <small class="status green">mihomo · 最近 30 次</small>
+                    </div>
+                    <div class="nodes"></div>
+                  </div>
+                  <article class="glass mail">
+                    <div class="row between">
+                      <div class="row">
+                        <svg class="app" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#logo-app" /></svg>
+                        <b>Babel Host</b>
+                      </div>
+                      <small>刚刚</small>
+                    </div>
+                    <h3>节点 C 连续 3 次超时</h3>
+                    <p>机场 A 的节点 C 暂时不可用。其余 61 个节点在线，恢复后将再次发送邮件。</p>
+                    <div class="row between end">
+                      <small>收件人</small>
+                      <code>me@example.com</code>
+                    </div>
+                  </article>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="scene pin" aria-label="光潮客户端">
+            <div class="screen">
+              <div class="wrap client">
+                <div class="intro">
+                  <div class="eyebrow">
+                    05　Tidal
+                    <span data-version hidden></span>
+                  </div>
+                  <h2>装上客户端，<br /><em>登录即用</em></h2>
+                  <p>订阅、规则与节点，跟着账号走。</p>
+                  <div class="steps">
+                    <button data-page="0">
+                      <span class="num">01</span>
+                      <span>
+                        <b>连接总览</b>
+                        <small>看清出口与实时上下行速率</small>
+                      </span>
+                    </button>
+                    <button data-page="1">
+                      <span class="num">02</span>
+                      <span>
+                        <b>多分组节点</b>
+                        <small>直览云端分组，按延迟快速选择</small>
+                      </span>
+                    </button>
+                    <button data-page="2">
+                      <span class="num">03</span>
+                      <span>
+                        <b>隐私防护</b>
+                        <small>检查 DNS 与 IPv6 防泄露状态</small>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+                <div class="phone">
+                  <div class="display">
+                    <div class="notch"></div>
+                    <div class="row between sys">
+                      <span>9:41</span>
+                      <span class="row">
+                        <svg class="ico" aria-hidden="true"><use href="#i-signal" /></svg>
+                        <svg class="ico" aria-hidden="true"><use href="#i-wifi" /></svg>
+                        <svg class="ico" aria-hidden="true"><use href="#i-battery" /></svg>
+                      </span>
+                    </div>
+                    <div class="page">
+                      <div class="row between phoneTitle">
+                        <span class="row">
+                          <svg class="brand" viewBox="0 0 64 64" aria-hidden="true">
+                            <use class="markDark" href="#logo-dark" />
+                            <use class="markLight" href="#logo-light" />
+                          </svg>
+                          Babel Host
+                        </span>
+                        <svg class="ico" aria-hidden="true"><use href="#i-settings" /></svg>
+                      </div>
+                      <div class="ringWrap">
+                        <svg viewBox="0 0 200 200" class="ring" aria-hidden="true">
+                          <defs>
+                            <linearGradient id="ringglaze" x1=".15" y1="0" x2=".75" y2="1">
+                              <stop stop-color="#5ee3c1" stop-opacity=".38" />
+                              <stop offset=".26" stop-color="#85c6ff" stop-opacity=".03" />
+                              <stop offset=".76" stop-color="#5ee3c1" stop-opacity=".03" />
+                              <stop offset="1" stop-color="#85c6ff" stop-opacity=".25" />
+                            </linearGradient>
+                          </defs>
+                          <circle cx="100" cy="100" r="88" fill="url(#ringglaze)" stroke="url(#rim)" stroke-width=".6" />
+                          <circle cx="100" cy="100" r="77" fill="none" stroke="url(#rim)" stroke-width="11" opacity=".18" />
+                          <path
+                            d="M25 99A75 75 0 0 1 175 99A76 65 0 0 0 25 99M25 101A75 75 0 0 0 175 101A76 65 0 0 1 25 101"
+                            fill="url(#rim)"
+                          />
+                          <circle
+                            cx="100"
+                            cy="100"
+                            r="83"
+                            stroke="url(#rim)"
+                            stroke-width="3"
+                            stroke-dasharray="141 10 62 6 111 13 172 7"
+                            fill="none"
+                          />
+                          <circle cx="100" cy="100" r="68" stroke="url(#rim)" fill="none" stroke-opacity=".68" />
+                          <circle cx="100" cy="100" r="93" stroke="url(#rim)" stroke-dasharray="1 6" fill="none" opacity=".65" />
+                        </svg>
+                        <div class="power green">
+                          <svg class="ico" aria-hidden="true"><use href="#i-power" /></svg>
+                          <strong>已保护</strong>
+                          <small class="mono">00:26:42</small>
+                        </div>
+                      </div>
+                      <div class="mini city">
+                        <small>当前出口</small>
+                        <b>节点 A</b>
+                        <small class="mono">203.0.113.24</small>
+                        <svg viewBox="0 0 150 84" aria-hidden="true">
+                          <path
+                            fill="url(#rim)"
+                            opacity=".24"
+                            d="M0 82V66H9V48H19V60H23V32L40 26V50H47V17L53 12V6H55V12L61 17V36H76V47H88V18L106 10V54H112V39H127V29H137V60H150V84Z"
+                          />
+                          <path
+                            stroke="url(#rim)"
+                            fill="none"
+                            stroke-width="1.2"
+                            d="M1 80 24 70V46L39 42V70M47 68V17L53 12V6H55V12L61 17V66M54 20V64M74 70V48H85V70M88 74V18L106 10V73M95 18V71M113 78V51H123V71M0 79Q40 54 92 69T150 54M9 82Q70 65 150 81"
+                          />
+                        </svg>
+                      </div>
+                      <div class="mini rates">
+                        <div class="row between">
+                          <span>
+                            <small class="blue">↓ 下载</small>
+                            <b>8.26 MB/s</b>
+                          </span>
+                          <span>
+                            <small class="green">↑ 上传</small>
+                            <b>1.42 MB/s</b>
+                          </span>
+                        </div>
+                        <svg viewBox="0 0 220 52" preserveAspectRatio="none" aria-hidden="true">
+                          <path
+                            d="M0 38Q12 4 22 25T43 22T64 14T81 25T99 20T122 16T147 19T167 30T188 18T220 9"
+                            stroke="var(--phs-blue)"
+                            fill="none"
+                            stroke-width="1.8"
+                          />
+                          <path
+                            d="M0 42Q12 26 26 36T45 34T65 37T85 35T105 42T126 36T149 29T167 33T187 37T220 31"
+                            stroke="var(--phs-green)"
+                            fill="none"
+                            stroke-width="1.8"
+                          />
+                        </svg>
+                      </div>
+                    </div>
+                    <div class="page">
+                      <div class="row between phoneTitle">
+                        节点
+                        <button id="speed" class="green" style="font-size: 12px">
+                          <svg class="ico" aria-hidden="true"><use href="#i-speed" /></svg>
+                          全部测速
+                        </button>
+                      </div>
+                      <div class="phoneLabel">
+                        自动选择
+                        <small>1 个节点</small>
+                      </div>
+                      <div class="route">
+                        <span class="row">
+                          <svg class="ico" aria-hidden="true"><use href="#i-bolt" /></svg>
+                          最低延迟
+                        </span>
+                        <small class="green">节点 A · 68 ms</small>
+                      </div>
+                      <div class="phoneLabel">
+                        节点选择
+                        <small>4 个节点</small>
+                      </div>
+                      <div class="options"></div>
+                      <div class="phoneLabel">
+                        云端分组
+                        <small>嵌套转发</small>
+                      </div>
+                      <div class="route">
+                        <span class="row">
+                          <svg class="ico" aria-hidden="true"><use href="#i-video" /></svg>
+                          影音服务
+                        </span>
+                        <small class="blue">节点选择　›</small>
+                      </div>
+                      <div class="route">
+                        <span class="row">
+                          <svg class="ico" aria-hidden="true"><use href="#i-globe" /></svg>
+                          其他流量
+                        </span>
+                        <small class="purple">自动选择　›</small>
+                      </div>
+                    </div>
+                    <div class="page">
+                      <div class="row between phoneTitle">
+                        我的
+                        <svg class="ico" aria-hidden="true"><use href="#i-settings" /></svg>
+                      </div>
+                      <div class="profile">
+                        <svg class="app" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#logo-app" /></svg>
+                        <b>光潮用户</b>
+                        <small>me@example.com</small>
+                      </div>
+                      <div class="row between route">
+                        <span class="row">
+                          <svg class="ico" aria-hidden="true"><use href="#i-cloud" /></svg>
+                          云端订阅
+                        </span>
+                        <small class="green">刚刚同步</small>
+                      </div>
+                      <div class="phoneLabel">隐私与安全</div>
+                      <div class="privacy">
+                        <div class="mini">
+                          <svg class="ico" aria-hidden="true"><use href="#i-shield" /></svg>
+                          <b>DNS 防泄露</b>
+                          <small class="green">保护中</small>
+                        </div>
+                        <div class="mini">
+                          <svg class="ico" aria-hidden="true"><use href="#i-globe" /></svg>
+                          <b>IPv6 防泄露</b>
+                          <small class="green">保护中</small>
+                        </div>
+                        <div class="mini">
+                          <svg class="ico" aria-hidden="true"><use href="#i-lock" /></svg>
+                          <b>系统代理</b>
+                          <small>已接管</small>
+                        </div>
+                        <div class="mini">
+                          <svg class="ico" aria-hidden="true"><use href="#i-route" /></svg>
+                          <b>分流模式</b>
+                          <small>云端规则</small>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="dock">
+                      <i></i>
+                      <button data-page="0">
+                        <svg class="ico" aria-hidden="true"><use href="#i-power" /></svg>
+                        连接
+                      </button>
+                      <button data-page="1">
+                        <svg class="ico" aria-hidden="true"><use href="#i-network" /></svg>
+                        节点
+                      </button>
+                      <button data-page="2">
+                        <svg class="ico" aria-hidden="true"><use href="#i-user" /></svg>
+                        我的
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="scene pin ending" aria-label="下载开始">
+            <div class="screen">
+              <div class="finish wrap">
+                <div class="center">
+                  <div class="eyebrow">
+                    06　Downloads
+                    <span id="dl-version"></span>
+                  </div>
+                  <h2>选择设备，<em>下载客户端</em></h2>
+                </div>
+                <div class="downloads">
+                  <article class="download dl-card glass" data-os="android">
+                    <div class="row between">
+                      <div class="tile green"><svg class="ico" aria-hidden="true"><use href="#i-android" /></svg></div>
+                      <small class="mono" data-version hidden></small>
+                    </div>
+                    <h3>Android</h3>
+                    <p>ARM64</p>
+                    <div class="dl-actions"><span>即将推出</span></div>
+                  </article>
+                  <article class="download dl-card glass" data-os="windows">
+                    <div class="row between">
+                      <div class="tile blue"><svg class="ico" aria-hidden="true"><use href="#i-windows" /></svg></div>
+                      <small class="mono" data-version hidden></small>
+                    </div>
+                    <h3>Windows</h3>
+                    <p>x64</p>
+                    <div class="dl-actions"><span>即将推出</span></div>
+                  </article>
+                  <article class="download dl-card glass" data-os="macos">
+                    <div class="row between">
+                      <div class="tile purple"><svg class="ico" aria-hidden="true"><use href="#i-apple" /></svg></div>
+                      <small class="mono" data-version hidden></small>
+                    </div>
+                    <h3>macOS</h3>
+                    <p>Apple &amp; Intel</p>
+                    <div class="dl-actions"><span>即将推出</span></div>
+                  </article>
+                </div>
+                <div class="install">
+                  <span id="dl-notes" hidden></span>
+                  <button data-copy="xattr">
+                    <svg class="ico" aria-hidden="true"><use href="#i-copy" /></svg>
+                    复制 macOS xattr 命令
+                  </button>
+                  <code id="xattr-cmd" hidden>xattr -dr com.apple.quarantine /Applications/BabelHost.app</code>
+                </div>
+                <div class="cta">
+                  <svg class="tide" viewBox="0 0 1440 760" preserveAspectRatio="none" aria-hidden="true">
+                    <use href="#architecture" />
+                  </svg>
+                  <h2>导入一次，<em>以后只改规则</em></h2>
+                  <div class="guide">
+                    <div>
+                      <b class="num">01</b>
+                      使用邀请码注册
+                      <small>登录 Babel Host 控制台</small>
+                    </div>
+                    <div>
+                      <b class="num">02</b>
+                      添加订阅来源
+                      <small>导入机场订阅或自建节点</small>
+                    </div>
+                    <div>
+                      <b class="num">03</b>
+                      登录客户端
+                      <small>自动获取订阅与云端规则</small>
+                    </div>
+                  </div>
+                  <button class="btn primary" data-register>
+                    注册账号
+                    <svg class="ico" aria-hidden="true"><use href="#i-arrow" /></svg>
+                  </button>
+                  <button class="btn watch" id="replay">
+                    <svg class="ico" aria-hidden="true"><use href="#i-redo" /></svg>
+                    重播演示
+                  </button>
+                </div>
+                <footer>
+                  <button class="wordmark" data-go="0">
+                    <svg class="brand" viewBox="0 0 64 64" aria-hidden="true">
+                      <use class="markDark" href="#logo-dark" />
+                      <use class="markLight" href="#logo-light" />
+                    </svg>
+                    Babel Host
+                  </button>
+                  <div class="row">
+                    <button data-go="2">云端规则</button>
+                    <button data-go="3">节点遥测</button>
+                    <a data-login href="/app">登录控制台</a>
+                    <button data-go="0">返回顶部 ↑</button>
+                  </div>
+                  <small>© 2026 Babel Host</small>
+                </footer>
+              </div>
+            </div>
+          </section>
         </div>
-      </div>
-      <div class="ed-foot">
-        <span class="ed-status" id="ed-status"><span class="dot ok"></span><span id="ed-status-text">检查通过 · 13 条规则 · 没有警告</span></span>
-        <button type="button" class="btn primary" id="rule-save">保存规则</button>
-      </div>
+      </main>
+      <dialog id="register-dlg" aria-labelledby="reg-h">
+        <form method="dialog">
+          <div class="row between">
+            <svg class="app" viewBox="0 0 1024 1024" aria-hidden="true"><use href="#logo-app" /></svg>
+            <button class="close" aria-label="关闭">
+              <svg class="ico" aria-hidden="true"><use href="#i-close" /></svg>
+            </button>
+          </div>
+          <h2 id="reg-h">邀请注册</h2>
+          <p>Babel Host 目前采用邀请制。请使用邀请码验证邮箱并设置密码。还没有邀请码？请联系邀请你的人。</p>
+          <a class="btn primary" href="/app#register">用邀请码注册</a>
+        </form>
+      </dialog>
     </div>
-
-    <div class="sync">
-      <svg class="sync-lines" viewBox="0 0 1000 80" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M500 0 C500 40 167 40 167 80"/>
-        <path d="M500 0 L500 80"/>
-        <path d="M500 0 C500 40 833 40 833 80"/>
-      </svg>
-      <div class="devices">
-        <div class="device panel" data-rise><b>MacBook · Clash Verge Rev</b><span class="d-state ok-t">已更新 · 刚刚</span><small><span data-rc>13</span> 条规则 · 64 个节点</small></div>
-        <div class="device panel" data-rise><b>Android · FlClash</b><span class="d-state ok-t">已更新 · 3 分钟前</span><small><span data-rc>13</span> 条规则 · 64 个节点</small></div>
-        <div class="device panel" data-rise><b>Windows · Mihomo Party</b><span class="d-state">每 12 小时自动更新</span><small><span data-rc>13</span> 条规则 · 64 个节点</small></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============ 节点监控：对齐栅格 KPI + 告警卡 + 细线遥测表 ============ -->
-<section class="sec-band" id="monitor" aria-labelledby="monitor-h">
-  <div class="wrap monitor">
-    <div class="mon-head">
-      <div>
-        <p class="sec-kicker">03 / TELEMETRY &amp; ALERTS</p>
-        <h2 id="monitor-h" class="sec-title" data-rise>哪个节点不行，<br>先告诉你</h2>
-      </div>
-      <p class="sec-lead" data-rise>后台用 mihomo 内核真的走一遍代理，不只是敲一下端口。连续几次连不上就发邮件，恢复了再告诉你；整轮全部失败时先怀疑服务器自己的网络，不乱报警。</p>
-    </div>
-
-    <div class="mon-board">
-      <div class="mon-top">
-        <div class="stats" data-rise>
-          <div class="stat"><span class="k">节点总数</span><b class="v" data-count="64">64</b></div>
-          <div class="stat"><span class="k">在线</span><b class="v ok-t" data-count="61">61</b></div>
-          <div class="stat"><span class="k">离线 / 不稳定</span><b class="v bad-t" data-count="3">3</b></div>
-          <div class="stat"><span class="k">平均延迟</span><b class="v"><span data-count="132">132</span><small> ms</small></b></div>
-        </div>
-        <div class="mail panel" id="mail">
-          <div class="mail-from"><img class="logo sm" src="/static/favicon.svg?v=1" alt="" width="20" height="20"><b>Babel Host 告警</b><span class="muted">14:21</span></div>
-          <b class="mail-subj">节点离线：美西 02 · 机场 A</b>
-          <p>连续 3 次检测失败，最后一次成功是 14:05。恢复后会再发一封邮件。</p>
-        </div>
-      </div>
-
-      <div class="panel nodes" data-rise>
-        <table>
-          <thead><tr><th>节点</th><th>状态</th><th>延迟</th><th class="hide-sm" title="从左到右为最近 30 次测速，最右蓝色为最新一次">最近 30 次（右为最新）</th></tr></thead>
-          <tbody>
-            <tr><td>香港 01 · 机场 A</td><td><span class="s ok-t"><i></i>在线</span></td><td class="lat ok-t">68 ms</td><td class="hide-sm" data-spark="72,70,66,69,75,68,71,64,70,69,66,73,70,68,67,71,69,65,70,72,68,66,70,69,71,67,68,70,66,68"></td></tr>
-            <tr><td>东京 Reality · 自建</td><td><span class="s ok-t"><i></i>在线</span></td><td class="lat ok-t">112 ms</td><td class="hide-sm" data-spark="120,118,110,115,122,108,111,0,119,114,112,109,116,113,110,117,111,115,108,112,114,110,113,116,109,111,115,112,110,112"></td></tr>
-            <tr><td>新加坡 03 · 机场 B</td><td><span class="s warn-t"><i></i>不稳定</span></td><td class="lat warn-t">486 ms</td><td class="hide-sm" data-spark="210,230,0,260,0,410,380,0,520,460,0,480,510,0,470,450,0,490,520,0,530,470,0,480,510,490,0,470,500,486"></td></tr>
-            <tr><td>美西 02 · 机场 A</td><td><span class="s bad-t"><i></i>离线</span></td><td class="lat muted">—</td><td class="hide-sm" data-spark="182,176,188,185,179,184,180,175,186,182,178,184,181,179,185,183,177,180,182,176,184,181,179,186,182,178,180,0,0,0"></td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============ 客户端下载 ============ -->
-<section class="sec-band" id="download" aria-labelledby="download-h">
-  <div class="wrap download">
-    <div class="dl-head">
-      <div>
-        <p class="sec-kicker">04 / NATIVE CLIENTS</p>
-        <h2 id="download-h" class="sec-title">装上客户端，<br>登录就能用</h2>
-      </div>
-      <p class="sec-lead">Babel Host 客户端用账号密码登录，自动导入你的订阅并保持同步，不用复制链接。网页上改了规则，客户端会自己跟上。<span id="dl-version"></span></p>
-    </div>
-    <div class="dl-grid">
-      <div class="dl-card panel" data-os="android">
-        <div class="dl-top"><h3>Android</h3><span class="dl-arch">ARM64</span></div>
-        <p class="dl-req">Android 7.0 及以上</p>
-        <div class="dl-actions"><span class="dl-soon">即将推出</span></div>
-        <p class="dl-tip">安装时如果提示「未知来源」，在弹出的设置里允许浏览器安装应用即可。</p>
-      </div>
-      <div class="dl-card panel" data-os="windows">
-        <div class="dl-top"><h3>Windows</h3><span class="dl-arch">x64</span></div>
-        <p class="dl-req">Windows 10 / 11 · 64 位</p>
-        <div class="dl-actions"><span class="dl-soon">即将推出</span></div>
-        <p class="dl-tip">安装包暂未签名。SmartScreen 拦截时点「更多信息」→「仍要运行」。</p>
-      </div>
-      <div class="dl-card panel" data-os="macos">
-        <div class="dl-top"><h3>macOS</h3><span class="dl-arch">Apple / Intel</span></div>
-        <p class="dl-req">macOS 11 及以上 · Apple 芯片 / Intel</p>
-        <div class="dl-actions"><span class="dl-soon">即将推出</span></div>
-        <p class="dl-tip">暂未签名。第一次打开时在「应用程序」里右键 BabelHost →「打开」；如果提示「已损坏」，在终端运行：</p>
-        <div class="dl-cmd"><code id="xattr-cmd">xattr -dr com.apple.quarantine /Applications/BabelHost.app</code><button type="button" class="dl-copy" data-copy="#xattr-cmd">复制</button></div>
-      </div>
-    </div>
-    <p class="dl-notes" id="dl-notes" hidden></p>
-  </div>
-</section>
-
-<!-- ============ 收尾：深曜石建筑行动带 ============ -->
-<section class="cta" aria-labelledby="cta-h">
-  <div class="wrap">
-    <div class="cta-band">
-      <div class="cta-main">
-        <p class="cta-kicker">READY TO CONNECT</p>
-        <h2 id="cta-h" class="cta-title" data-rise>导入一次，<br>以后只改规则</h2>
-        <p class="cta-sub">Babel Host 目前是邀请制，凭管理员给的邀请码注册账号。</p>
-        <div class="cta-actions">
-          <a class="btn on-accent lg" href="/app" data-login>登录控制台</a>
-          <a class="btn on-accent-ghost lg" href="#register" data-register>申请账号</a>
-        </div>
-      </div>
-      <ol class="cta-steps">
-        <li><b>注册并登录</b><span>用邀请码注册账号，节点状态、订阅和规则都在控制台里。</span></li>
-        <li><b>复制订阅链接</b><span>在「我的订阅」里复制属于你的那一条链接。</span></li>
-        <li><b>粘贴进客户端</b><span>FlClash、Clash Verge Rev、Mihomo Party 等 mihomo 内核客户端都能用。</span></li>
-      </ol>
-    </div>
-  </div>
-</section>
-</main>
-
-<footer class="foot">
-  <div class="foot-brand">
-    <a class="brand" href="/"><img class="logo" src="/static/favicon.svg?v=1" alt="" width="26" height="26"><span>Babel Host</span></a>
-    <p>多份订阅合成一条链接，分流规则写在云端。</p>
-  </div>
-  <div class="foot-cols">
-    <div><b>功能</b><a href="#merge">订阅合一</a><a href="#rules">云端规则</a><a href="#monitor">节点监控</a></div>
-    <div><b>支持的客户端</b><a href="#download">Babel Host 客户端</a><span>FlClash</span><span>Clash Verge Rev</span><span>Mihomo Party</span></div>
-    <div><b>支持的协议</b><span>ss · vmess · vless</span><span>trojan · hysteria2 · tuic</span><span>anytls · socks5</span></div>
-    <div><b>账号</b><a href="/app" data-login>登录</a><a href="#register" data-register>申请账号</a></div>
-  </div>
-  <p class="foot-legal">© 2026 Babel Host</p>
-</footer>
-
-<dialog id="register-dlg" aria-labelledby="reg-h">
-  <form method="dialog">
-    <h2 id="reg-h">申请账号</h2>
-    <p>Babel Host 目前是邀请制。注册后由管理员给你分配节点，你也可以添加自己的订阅。拿到邀请码后，填写邀请码、验证邮箱、设置密码就能注册；还没有邀请码的话，请联系邀请你的人。</p>
-    <div class="dlg-actions">
-      <button class="btn" value="close">知道了</button>
-      <a class="btn primary" href="/app#register">用邀请码注册</a>
-    </div>
-  </form>
-</dialog>
-<div id="toast" class="toast" role="status"></div>
-
-<script src="/static/vendor/gsap.min.js?v=3.12.5"></script>
-<script src="/static/vendor/ScrollTrigger.min.js?v=3.12.5"></script>
-<script src="/static/home.js?v=8"></script>
-</body>
+  </body>
 </html>
