@@ -5,6 +5,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 
 DB_PATH = os.environ.get("SUBHUB_DB", "/opt/subhub/data/subhub.db")
 
@@ -56,6 +57,29 @@ create table if not exists node_grants(
   node_key text not null default '',
   primary key(user_id, source_id, node_key)
 );
+create table if not exists node_access(
+  user_id integer not null,
+  source_id integer not null,
+  node_key text not null,
+  password text not null,
+  fingerprint text unique not null,
+  primary key(user_id, node_key)
+);
+create index if not exists node_access_source on node_access(source_id);
+create trigger if not exists access_user_deleted after delete on users begin
+  delete from node_access where user_id=old.id;
+end;
+create trigger if not exists access_user_changed after update of enabled,is_admin,token on users
+when new.enabled<>old.enabled or new.is_admin<>old.is_admin or new.token<>old.token begin
+  delete from node_access where user_id=old.id;
+end;
+create trigger if not exists access_source_deleted after delete on sources begin
+  delete from node_access where source_id=old.id;
+end;
+create trigger if not exists access_source_disabled after update of enabled,admin_only,owner_id,chain on sources
+when new.enabled=0 or new.admin_only<>0 or new.owner_id<>0 or new.chain<>0 begin
+  delete from node_access where source_id=old.id;
+end;
 create table if not exists settings(key text primary key, value text not null);
 create table if not exists node_names(key text primary key, name text not null);
 create table if not exists node_order(key text primary key, pos integer not null);
@@ -161,9 +185,15 @@ def xc(sql, args=()):
         return cur.rowcount
 
 
+@contextmanager
+def transaction():
+    with _lock, conn() as c:
+        yield c
+
+
 def batch(*statements):
     """Run (SQL, rows) batches in one short transaction; roll back the whole batch on failure."""
-    with _lock, conn() as c:
+    with transaction() as c:
         for sql, rows in statements:
             c.executemany(sql, rows)
 

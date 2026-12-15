@@ -1,0 +1,25 @@
+[Unit]
+Description=SubHub private node authorization service
+After=subhub.service
+
+[Service]
+User=subhub
+Group=subhub
+WorkingDirectory=/opt/subhub/app
+Environment=SUBHUB_DB=/opt/subhub/data/subhub.db
+EnvironmentFile=/etc/subhub/gateway-control.env
+ExecStart=/opt/subhub/venv/bin/uvicorn gateway_control:app --host 127.0.0.1 --port 8111 --no-access-log --no-proxy-headers --no-server-header
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/opt/subhub/data
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

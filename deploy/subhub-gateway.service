@@ -1,0 +1,30 @@
+[Unit]
+Description=SubHub TLS node gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=subhub-gateway
+Group=subhub-gateway
+WorkingDirectory=/opt/subhub-gateway/app
+EnvironmentFile=/etc/subhub-gateway/gateway.env
+Environment=SUBHUB_GATEWAY_CORE=/opt/subhub-gateway/mihomo
+Environment=SUBHUB_GATEWAY_CERT=/etc/subhub-gateway/fullchain.pem
+Environment=SUBHUB_GATEWAY_PRIVATE_KEY=/etc/subhub-gateway/privkey.pem
+ExecStart=/opt/subhub-gateway/venv/bin/python gateway.py
+Restart=always
+RestartSec=3
+UMask=0077
+KillMode=control-group
+LimitNOFILE=32768
+LimitCORE=0
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

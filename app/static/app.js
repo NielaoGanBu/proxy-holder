@@ -1052,28 +1052,32 @@ async function viewUsers(view) {
     trigger.disabled = false;
     trigger.focus({ preventScroll: true });
     const groups = g.sources.map((src) => {
-      const all = h("input", { type: "checkbox", checked: src.whole, disabled: src.admin_only });
+      const blocked = src.admin_only || (g.gateway && src.chain);
+      const all = h("input", { type: "checkbox", checked: !blocked && src.whole, disabled: blocked });
       const nodes = src.nodes.map((n) => ({ n, picked: n.granted, box: h("input", { type: "checkbox", checked: n.granted }) }));
       nodes.forEach((x) => x.box.addEventListener("change", () => { x.picked = x.box.checked; }));
-      const sync = () => nodes.forEach((x) => { x.box.disabled = all.checked; x.box.checked = all.checked || x.picked; });
+      const sync = () => nodes.forEach((x) => { x.box.disabled = blocked || all.checked; x.box.checked = !blocked && (all.checked || x.picked); });
       all.addEventListener("change", sync);
       const head = h("label", { class: "check grant-src" }, all, h("span", { class: "name" }, src.name),
         src.admin_only ? h("span", { class: "tag tag-lock" }, "仅管理员") : null,
         src.enabled ? null : h("span", { class: "tag" }, "已停用"),
-        h("span", { class: "muted grant-note" }, src.admin_only ? "不能分配给普通用户" : `整个来源 · ${src.nodes.length} 个节点，以后新增的也会自动分配`));
+        h("span", { class: "muted grant-note" }, src.admin_only ? "不能分配给普通用户" :
+          blocked ? "网关暂不支持手动前置中转" : `整个来源 · ${src.nodes.length} 个节点，以后新增的也会自动分配`));
       const el = h("div", { class: "grant-group" }, head,
         nodes.length ? h("div", { class: "grant-nodes" }, nodes.map(({ n, box }) => h("label", { class: "check" }, box, n.name))) : null);
       queueMicrotask(sync);
-      return { src, all, nodes, el };
+      return { src, all, nodes, el, blocked };
     });
     const body = h("div", { style: "display:grid;gap:10px" },
-      h("p", { class: "hint", style: "margin:0" }, `勾选整个来源，或只勾选其中几个节点。保存后 ${g.user} 下次更新订阅就会生效。`),
+      h("p", { class: "hint", style: "margin:0" }, g.gateway
+        ? "网关鉴权已配置。新增节点需更新订阅，撤销后网关拒绝新连接并断开已有连接。历史直连配置仍需上游更换凭据。"
+        : "直连模式。变更将在下次更新订阅时显示。撤销分配无法停用已经下载的直连凭据。"),
       h("div", { class: "grant-list" }, groups.length ? groups.map((x) => x.el) : h("p", { class: "muted" }, "还没有节点来源")));
     modal(`给 ${g.user} 分配节点`, body, async () => {
       const sources = groups.filter((x) => x.all.checked && !x.src.admin_only).map((x) => x.src.id);
-      const nodes = groups.filter((x) => !x.all.checked && !x.src.admin_only).flatMap((x) => x.nodes.filter((y) => y.picked).map((y) => y.n.key));
+      const nodes = groups.filter((x) => !x.all.checked && !x.blocked).flatMap((x) => x.nodes.filter((y) => y.picked).map((y) => y.n.key));
       const r = await api(`/api/users/${u.id}/grants`, { method: "PUT", body: { sources, nodes } });
-      toast(r.sources || r.nodes ? `已分配 ${r.sources} 个来源、${r.nodes} 个节点` : "已收回全部节点"); route();
+      toast(r.sources || r.nodes ? `已分配 ${r.sources} 个来源、${r.nodes} 个节点` : "已清空共享节点分配"); route();
     });
   }
   add.addEventListener("click", () => {
