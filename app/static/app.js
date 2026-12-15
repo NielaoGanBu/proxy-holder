@@ -21,7 +21,7 @@ async function api(path, opts = {}) {
   const r = await fetch(path, init);
   let data = null;
   try { data = await r.json(); } catch { /* empty */ }
-  if (r.status === 401 && path !== "/api/login") { showLogin(); throw new Error("请先登录"); }
+  if (r.status === 401 && path !== "/api/login") { if (me) showLogin(); throw new Error("请先登录"); }
   if (!r.ok) throw new Error((data && data.detail) || `请求失败（${r.status}）`);
   return data;
 }
@@ -53,15 +53,22 @@ function busy(btn, fn) {
   };
 }
 function modal(title, body, onOk, okText = "保存", { cancel = true } = {}) {
-  const close = () => bg.remove();
+  const close = () => bg.close();
   const ok = h("button", { class: "btn primary" }, okText);
   ok.addEventListener("click", busy(ok, async () => { if ((await onOk()) !== false) close(); }));
   let downOnBg = false;
-  const bg = h("div", { class: "modal-bg", onmousedown: (e) => { downOnBg = e.target === bg; },
+  const bg = h("dialog", { class: "modal-bg", "aria-label": title, onmousedown: (e) => { downOnBg = e.target === bg; },
     onclick: (e) => { if (e.target === bg && downOnBg) close(); } },
     h("div", { class: "modal" }, h("h2", null, title), body,
       h("div", { class: "actions" }, cancel ? h("button", { class: "btn", onclick: close }, "取消") : null, ok)));
+  const message = $("#toast");
+  bg.addEventListener("close", () => {
+    if (message.parentNode === bg) document.body.append(message);
+    bg.remove();
+  });
   document.body.append(bg);
+  bg.append(message);
+  bg.showModal();
   const first = bg.querySelector("input,textarea,select"); if (first) first.focus();
 }
 
@@ -75,7 +82,10 @@ document.addEventListener("click", (e) => {
   const inside = e.target.closest && e.target.closest("details.act-menu");
   closeMenus(inside);
 });
-window.addEventListener("scroll", () => closeMenus(null), true);
+window.addEventListener("scroll", (e) => {
+  if (!e.target.closest?.(".act-pop")) closeMenus(null);
+}, true);
+window.addEventListener("resize", () => closeMenus(null));
 function bindMenu(details) {
   details.addEventListener("toggle", () => {
     if (!details.open) return;
@@ -92,9 +102,17 @@ function bindMenu(details) {
   return details;
 }
 
-// 统一极简线性 SVG 图标（16×16）
+// 导航与操作图标
 const ICONS = {
-  nodes: '<path d="M2 12h3l2-6 3 10 2-4h2"/>',
+  nodes: '<path d="M2 12h5l3-8 4 16 3-8h5"/>',
+  moon: '<path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
+  menu: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
+  sort: '<path d="M8 20V4l-4 4m12-4v16l4-4"/>',
+  android: '<path d="M3 16a9 9 0 0 1 18 0zm5-8L5 4m11 4 3-4M8 12h.1m7.9 0h.1M3 19h18"/>',
+  windows: '<path d="M3 4h8v7H3zm10 0h8v7h-8zM3 13h8v7H3zm10 0h8v7h-8z"/>',
+  macos: '<path d="M17 2q-4 .5-4.5 4Q16.5 6 17 2ZM12 8C3 3 1 14 7 21q1 1 3 0t4 0q2 1 3 0 2-2 3-5-6-3-1-7-2-4-7-1Z"/>',
   sub: '<path d="M10 13a5 5 0 0 0 7.54.54l2-2a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-2 2a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   rules: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
@@ -106,9 +124,9 @@ const ICONS = {
 };
 function navIcon(id) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  s.setAttribute("viewBox", id === "nodes" ? "0 0 16 16" : "0 0 24 24");
+  s.setAttribute("viewBox", "0 0 24 24");
   s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor");
-  s.setAttribute("stroke-width", id === "nodes" ? "1.6" : "1.8");
+  s.setAttribute("stroke-width", "1.8");
   s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
   s.setAttribute("aria-hidden", "true");
   s.innerHTML = ICONS[id] || "";
@@ -158,6 +176,37 @@ function highlightYaml(text) {
   }).join("\n") + "\n";
 }
 
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme(theme) {
+  if (!theme) { try { theme = localStorage.getItem("bh_theme"); } catch {} }
+  const dark = theme === "dark" || (theme !== "light" && systemTheme.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  for (const button of document.querySelectorAll(".theme")) {
+    const label = dark ? "切换浅色模式" : "切换深色模式";
+    button.setAttribute("aria-label", label);
+    button.replaceChildren(navIcon(dark ? "sun" : "moon"), h("span", null, label));
+    button.onclick = () => {
+      const next = dark ? "light" : "dark";
+      try { localStorage.setItem("bh_theme", next); } catch {}
+      applyTheme(next);
+    };
+  }
+}
+applyTheme();
+systemTheme.addEventListener("change", () => applyTheme());
+window.addEventListener("storage", (e) => { if (e.key === "bh_theme") applyTheme(); });
+
+const sheet = $(".menu-sheet");
+function openMenu() { sheet.showModal(); }
+matchMedia("(max-width: 960px)").addEventListener("change", () => sheet.close());
+$("#more-top").onclick = openMenu;
+sheet.addEventListener("click", (e) => { if (e.target.closest("a")) sheet.close(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const menu = $("details.act-menu[open]");
+  if (menu) { menu.open = false; $("summary", menu).focus(); }
+});
+
 // ---------- state & routing ----------
 let me = null, stopNodePoll = null;
 const ROUTES = [
@@ -174,12 +223,15 @@ const ROUTES = [
 let shownRoute = null, routeSeq = 0;
 const allowedRoutes = () => ROUTES.filter((r) => me.is_admin ? !r.user : !r.admin);
 function showLogin() {
+  document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
   me = null; stopNodePoll?.();
+  for (const id of ["who", "who-m", "who-role", "who-avatar", "more-top"]) $("#" + id).textContent = "";
   routeSeq++; shownRoute = null; $("#view").replaceChildren();
   $("#app").classList.add("hidden"); showAuthPanel();
 }
 function showAuthPanel() {
   const m = location.hash.match(/^#register(?:=(.*))?$/);
+  document.title = (m ? "用邀请码注册" : "登录控制台") + " · Babel Host";
   $("#login").classList.toggle("hidden", !!m);
   $("#register").classList.toggle("hidden", !m);
   if (m) openRegister(m[1] ? decodeURIComponent(m[1]) : "");
@@ -191,6 +243,7 @@ async function boot() {
   $("#who-role").textContent = me.is_admin ? "管理员" : "普通用户";
   $("#who-avatar").textContent = (me.username || "U").slice(0, 1);
   $("#who-m").textContent = me.username;
+  $("#more-top").textContent = $("#who-avatar").textContent;
   const nav = $("#nav");
   const nodes = [];
   let lastGroup = "";
@@ -199,6 +252,10 @@ async function boot() {
     nodes.push(h("a", { href: "#" + x.id, "data-id": x.id }, navIcon(x.id), h("span", null, x.name)));
   }
   nav.replaceChildren(...nodes);
+  $("#menu-links").replaceChildren(...nodes.map((el) => el.cloneNode(true)));
+  const quick = [...nav.querySelectorAll("a")].slice(0, 4);
+  $(".dock").replaceChildren(...quick.map((a) => a.cloneNode(true)),
+    h("button", { type: "button", "aria-haspopup": "dialog", onclick: openMenu }, navIcon("menu"), "更多"));
   route();
 }
 function route() {
@@ -207,9 +264,10 @@ function route() {
   const id = location.hash.slice(1) || "nodes";
   const r = allowed.find((x) => x.id === id) || allowed[0];
   setNav(r.id);
+  document.title = r.name + " · Babel Host";
   const view = $("#view"), cur = $(".page:not(.leaving)", view);
   const reload = r === shownRoute && cur && !cur.classList.contains("skeleton");
-  const my = ++routeSeq, page = h("div", { class: "page" });
+  const my = ++routeSeq, page = h("div", { class: "page", "data-view": r.id });
   let skelTimer = 0, skelAt = 0;
   const showSkeleton = (instant) => { swapPage(skeleton(), instant); skelAt = performance.now(); };
   if (!reload) {
@@ -227,16 +285,12 @@ function route() {
   });
 }
 function setNav(id) {
-  const nav = $("#nav");
-  let active = null;
-  for (const a of nav.querySelectorAll("a")) {
+  for (const a of document.querySelectorAll("#app a[data-id]")) {
     const on = a.dataset.id === id;
     a.classList.toggle("active", on);
-    if (on) { a.setAttribute("aria-current", "page"); active = a; } else a.removeAttribute("aria-current");
+    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
-  if (active && nav.scrollWidth > nav.clientWidth) {
-    nav.scrollTo({ left: active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2, behavior: reduceMotion.matches ? "auto" : "smooth" });
-  }
+  $(".dock button").classList.toggle("active", !$(".dock .active[data-id]"));
 }
 
 // ---------- tab transitions ----------
@@ -253,7 +307,7 @@ function swapPage(next, instant) {
   view.querySelectorAll(".page.leaving").forEach((el) => el.remove());
   view.getAnimations({ subtree: true }).forEach((a) => { if (!(a instanceof CSSAnimation)) a.finish(); });
   const old = $(".page", view);
-  if (!old || instant) { view.replaceChildren(next); return; }
+  if (!old || instant || reduceMotion.matches) { view.replaceChildren(next); view.style.minHeight = ""; return; }
   const vr = view.getBoundingClientRect(), r = old.getBoundingClientRect();
   view.style.minHeight = view.offsetHeight + "px";
   old.classList.add("leaving"); old.inert = true;
@@ -262,7 +316,7 @@ function swapPage(next, instant) {
   const easeOut = "cubic-bezier(.2,.8,.2,1)";
   old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 90, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" });
   let total;
-  if (reduceMotion.matches || next.classList.contains("skeleton")) {
+  if (next.classList.contains("skeleton")) {
     next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, delay: 30, easing: easeOut, fill: "backwards" });
     total = 190;
   } else {
@@ -273,7 +327,12 @@ function swapPage(next, instant) {
   }
   setTimeout(() => { old.remove(); if (!$(".page.leaving", view)) view.style.minHeight = ""; }, total + 40);
 }
-window.addEventListener("hashchange", () => me ? route() : showAuthPanel());
+window.addEventListener("hashchange", () => {
+  if (!me) return showAuthPanel();
+  document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
+  window.scrollTo(0, 0);
+  route();
+});
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
@@ -375,22 +434,86 @@ $("#logout").addEventListener("click", doLogout);
 $("#logout-m").addEventListener("click", doLogout);
 
 // ---------- views ----------
+// 各节点的检测历史从右端对齐，缺失和失败的样本均不参与平均值。
+function latencyChart(nodes, checker) {
+  const samples = Array.from({ length: 30 }, (_, i) => {
+    let sum = 0, count = 0;
+    for (const node of nodes) {
+      const ms = node.history.at(i - 30);
+      if (ms > 0) { sum += ms; count++; }
+    }
+    return count ? Math.round(sum / count) : null;
+  });
+  const values = samples.filter((v) => v !== null);
+  const caption = h("span", { class: "chart-caption" }, "最近 30 次");
+  const chart = h("div", { class: "trend" },
+    h("div", { class: "trend-head" }, h("h2", null, "平均延迟"), caption));
+  const latest = samples.at(-1);
+  chart.append(h("div", { class: "trend-value" }, latest ?? "—", h("small", null, "ms"),
+    h("span", { class: "chart-checker" }, checker || "服务器")));
+  if (!values.length) {
+    chart.append(h("div", { class: "no-history" }, "暂无有效测速记录"));
+    return chart;
+  }
+  const top = Math.ceil(Math.max(...values) / 50) * 50;
+  const plot = h("div", { class: "plot" });
+  const label = (i) => (i === 29 ? "最新" : (29 - i) + " 次前") + " · " +
+    (samples[i] === null ? "无有效样本" : samples[i] + " ms");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 580 88");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("aria-hidden", "true");
+  let line = "", area = "", dots = "";
+  samples.forEach((v, i) => {
+    if (v === null) return;
+    const x = i * 20, y = 88 - 84 * v / top;
+    const start = samples[i - 1] == null, end = samples[i + 1] == null;
+    line += (start ? "M" : "L") + x + " " + y;
+    area += (start ? "M" + x + " 88" : "") + "L" + x + " " + y + (end ? "V88Z" : "");
+    if (end) dots += '<circle cx="' + x + '" cy="' + y + '" r="4" stroke="var(--panel)" stroke-width="2"/>';
+  });
+  svg.innerHTML = '<defs><linearGradient id="wave" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".26"/>' +
+    '<stop offset="1" stop-color="currentColor" stop-opacity=".02"/></linearGradient></defs>' +
+    '<path fill="url(#wave)" d="' + area + '"/><path fill="none" stroke="currentColor" stroke-width="2.5" ' +
+    'stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" d="' + line + '"/>' + dots;
+  const cursor = h("input", { type: "range", min: 0, max: 29, value: 29, "aria-label": "查看历次平均延迟" });
+  function inspect(i) {
+    cursor.value = i;
+    cursor.setAttribute("aria-valuetext", label(i));
+    caption.textContent = label(i);
+    plot.style.setProperty("--cursor", 100 * i / 29 + "%");
+  }
+  cursor.setAttribute("aria-valuetext", label(29));
+  cursor.addEventListener("input", () => inspect(+cursor.value));
+  cursor.addEventListener("focus", () => inspect(+cursor.value));
+  cursor.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "mouse") inspect(Math.min(29, Math.max(0, Math.round(29 * e.offsetX / cursor.clientWidth))));
+  });
+  cursor.addEventListener("pointerleave", () => { if (!cursor.matches(":focus-visible")) caption.textContent = "最近 30 次"; });
+  cursor.addEventListener("blur", () => { caption.textContent = "最近 30 次"; });
+  plot.append(svg, cursor, h("span", { class: "axis" }, top, h("span", null, "0")));
+  chart.append(plot);
+  return chart;
+}
+
 async function viewNodes(view) {
   const visit = routeSeq;
   let filter = { q: "", src: "", st: "" };
   const statsEl = h("div", { class: "stats" });
+  const resultCount = h("span", { class: "result-count", "aria-live": "polite" });
   const body = h("tbody");
   const headRow = h("tr");
-  const srcSel = h("select", { onchange: (e) => { filter.src = e.target.value; draw(); } });
-  const stSel = h("select", { onchange: (e) => { filter.st = e.target.value; draw(); drawStats(); } },
+  const srcSel = h("select", { "aria-label": "节点来源", onchange: (e) => { filter.src = e.target.value; draw(); } });
+  const stSel = h("select", { "aria-label": "节点状态", onchange: (e) => { filter.st = e.target.value; draw(); } },
     h("option", { value: "" }, "全部状态"),
     h("option", { value: "abnormal" }, "离线 / 不稳定"),
     ...Object.entries(STATUS).map(([k, v]) => h("option", { value: k }, v)));
-  const search = h("input", { placeholder: "搜索节点名称…", oninput: (e) => { filter.q = e.target.value.trim().toLowerCase(); draw(); } });
+  const search = h("input", { type: "search", "aria-label": "搜索节点", placeholder: "搜索节点名称", oninput: (e) => { filter.q = e.target.value.trim().toLowerCase(); draw(); } });
   const pill = h("span", { class: "status-pill" });
   const metaErr = h("span", { class: "err", style: "margin:0" });
-  const checkBtn = me.is_admin ? h("button", { class: "btn primary" }, "立即检测") : null;
-  const orderBtn = me.is_admin ? h("button", { class: "btn", onclick: () => orderNodes() }, "调整顺序") : null;
+  const checkBtn = me.is_admin ? h("button", { class: "btn primary" }, navIcon("nodes"), "立即检测") : null;
+  const orderBtn = me.is_admin ? h("button", { class: "btn sort-btn", "aria-label": "调整顺序", title: "调整顺序",
+    onclick: orderNodes }, navIcon("sort"), h("span", null, "调整顺序")) : null;
   let data = { nodes: [] };
   if (checkBtn) checkBtn.addEventListener("click", busy(checkBtn, async () => {
     await api("/api/check", { method: "POST" }); toast("已开始检测，稍后自动刷新"); setTimeout(poll, 8000);
@@ -398,15 +521,14 @@ async function viewNodes(view) {
   view.replaceChildren(
     h("div", { class: "head" },
       h("div", { class: "head-left" },
-        h("div", { class: "head-title-row" }, h("h1", null, "节点状态"), pill),
+        h("h1", null, "节点状态"), pill,
         metaErr),
       h("div", { class: "row" }, orderBtn, checkBtn)),
     statsEl,
     h("div", { class: "card card-flush" },
-      h("div", { class: "card-toolbar" },
-        h("div", { style: "flex:1;min-width:180px;max-width:340px" }, search),
-        h("div", { style: "width:155px" }, srcSel),
-        h("div", { style: "width:140px" }, stSel)),
+      h("div", { class: "card-toolbar node-tools" },
+        h("h2", null, "节点列表", resultCount),
+        h("div", { class: "node-search" }, navIcon("search"), search), srcSel, stSel),
       h("div", { class: "table-wrap" }, h("table", null,
         h("thead", null, headRow),
         body))));
@@ -424,30 +546,40 @@ async function viewNodes(view) {
     const downCnt = ns.filter((n) => n.status === "down").length;
     const warnCnt = ns.filter((n) => n.status === "warn").length;
     const badCnt = downCnt + warnCnt;
-    const avg = up.length ? Math.round(up.reduce((a, n) => a + (n.latency || 0), 0) / up.length) : 0;
-    const pct = ns.length ? Math.round((up.length / ns.length) * 100) : 0;
-    const badSub = badCnt ? [downCnt ? `${downCnt} 离线` : "", warnCnt ? `${warnCnt} 不稳定` : ""].filter(Boolean).join(" · ") : "全部正常";
-    const toggleAbnormal = () => {
-      filter.st = filter.st === "abnormal" ? "" : "abnormal";
-      stSel.value = filter.st;
-      draw(); drawStats();
+    const pct = ns.length ? up.length / ns.length * 100 : 0;
+    const unknown = ns.length - up.length - badCnt;
+    const share = (n) => ns.length ? n / ns.length * 100 : 0;
+    const ring = h("div", { class: "health-ring" },
+      h("strong", null, ns.length ? Math.round(pct) + "%" : "—"), h("span", null, "在线率"));
+    ring.style.setProperty("--online", pct + "%");
+    ring.style.setProperty("--unstable", share(up.length + warnCnt) + "%");
+    ring.style.setProperty("--offline", share(ns.length - unknown) + "%");
+    const filterButton = (key, name, count) => {
+      return h("button", { class: "health-filter", type: "button", "data-status": key,
+        "aria-pressed": String(filter.st === key), onclick: () => {
+          filter.st = filter.st === key ? "" : key;
+          stSel.value = filter.st;
+          draw();
+        } }, h("span", null, name), h("b", null, count));
     };
     statsEl.replaceChildren(
-      h("div", { class: "stat" }, h("div", { class: "k" }, "节点总数"), h("div", { class: "v" }, ns.length),
-        h("div", { class: "sub" }, `${new Set(ns.map((n) => n.source)).size} 个活跃来源`)),
-      h("div", { class: "stat" }, h("div", { class: "k" }, "在线"), h("div", { class: "v ok" }, up.length),
-        h("div", { class: "sub" }, ns.length ? `可用率 ${pct}%` : "暂无节点")),
-      h("button", { type: "button", class: "stat clickable" + (filter.st === "abnormal" ? " active" : ""),
-        title: "点击筛选异常节点", onclick: toggleAbnormal },
-        h("div", { class: "k" }, "离线 / 不稳定"), h("div", { class: "v " + (badCnt ? "bad" : "") }, badCnt),
-        h("div", { class: "sub" }, badSub)),
-      h("div", { class: "stat" }, h("div", { class: "k" }, "平均延迟"), h("div", { class: "v" }, avg ? `${avg} ms` : "—"),
-        h("div", { class: "sub" }, `以 ${data.checker || "服务器"} 为准`)));
+      h("div", { class: "health" },
+        h("div", { class: "trend-head" }, h("h2", null, "节点概览"),
+          h("span", null, new Set(ns.map((n) => n.source)).size + " 个来源")),
+        h("div", { class: "health-body" }, ring,
+          h("div", { class: "health-list" }, filterButton("", "全部节点", ns.length),
+            filterButton("up", "在线", up.length), filterButton("abnormal", "离线 / 不稳定", badCnt),
+            filterButton("unknown", "待检测", unknown)))),
+      latencyChart(ns, data.checker));
   }
   function draw() {
     const matchSt = (n) => !filter.st ? true : filter.st === "abnormal" ? (n.status === "down" || n.status === "warn") : n.status === filter.st;
     const ns = data.nodes.filter((n) => (!filter.q || n.name.toLowerCase().includes(filter.q))
       && (!filter.src || n.source === filter.src) && matchSt(n));
+    resultCount.textContent = ns.length === data.nodes.length ? ns.length : ns.length + " / " + data.nodes.length;
+    for (const btn of statsEl.querySelectorAll(".health-filter")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.status === filter.st));
+    }
     if (!data.nodes.length) {
       body.replaceChildren(h("tr", null, h("td", { colspan: 6 + checkerNames().length, class: "empty" },
         me.is_admin ? "还没有节点，去「节点来源」添加订阅或节点链接"
@@ -460,7 +592,7 @@ async function viewNodes(view) {
       return;
     }
     body.replaceChildren(...ns.map((n) => h("tr", null,
-      h("td", { class: `s-${n.status}`, style: "white-space:nowrap" }, h("span", { class: "dot" }), STATUS[n.status] || n.status),
+      h("td", null, h("span", { class: "state s-" + n.status }, h("span", { class: "dot" }), STATUS[n.status] || n.status)),
       h("td", null, h("div", { class: "name-row" }, h("span", { class: "name" }, n.name),
           me.is_admin ? h("button", { class: "icon-btn", title: "重命名", "aria-label": "重命名", onclick: () => renameNode(n) }, "✎") : null),
         n.renamed ? h("div", { class: "muted", style: "font-size:12px" }, "原名：", n.orig) : null,
@@ -502,7 +634,7 @@ async function viewNodes(view) {
     reset.addEventListener("click", busy(reset, async () => {
       if (!confirm("恢复为按节点来源排列的默认顺序？")) return;
       await api("/api/nodes/order", { method: "POST", body: { keys: [] } });
-      const bg = reset.closest(".modal-bg"); if (bg) bg.remove();
+      const bg = reset.closest(".modal-bg"); if (bg) bg.close();
       toast("已恢复默认顺序"); await load();
     }));
     modal("调整节点顺序", h("div", null,
@@ -569,7 +701,7 @@ async function viewNodes(view) {
 
 async function viewSub(view) {
   const info = await api("/api/me");
-  const urlInput = h("input", { readonly: true, value: info.sub_url, onfocus: (e) => e.target.select() });
+  const urlInput = h("input", { "aria-label": "订阅链接", readonly: true, value: info.sub_url, onfocus: (e) => e.target.select() });
   const reset = h("button", { class: "btn dark-danger" }, "重置链接");
   reset.addEventListener("click", busy(reset, async () => {
     if (!confirm("重置后旧链接立即失效，所有设备需要重新导入新链接。确定？")) return;
@@ -619,7 +751,7 @@ async function viewSub(view) {
         h("span", { class: "hint", style: "margin:0" }, "上次拉取：", ago(info.last_sub_at))),
       h("div", { class: "sub-url" }, urlInput, h("button", { class: "btn inv-primary", onclick: () => copy(urlInput.value) }, "复制链接"), reset),
       h("p", { class: "hint" }, "此链接等同于账号凭证，请勿分享给他人。")),
-    h("div", { class: "card" }, h("h2", null, "怎么用"),
+    h("details", { class: "card instructions" }, h("summary", null, "如何在其他客户端使用订阅"),
       h("ol", { class: "sub-steps" },
         h("li", null, "FlClash / Clash Verge Rev / Mihomo Party：在「配置」或「订阅」中粘贴上方链接即可。"),
         h("li", null, "在「分流规则」修改并保存后，客户端更新一次订阅即生效（默认每 12 小时自动更新）。"),
@@ -664,7 +796,7 @@ async function viewDownload(view) {
       return h("a", { class: "btn" + (i === 0 ? " primary" : ""), href: files[k] }, `下载 ${label}`);
     });
     return h("div", { class: "card dl-card" },
-      h("h2", null, o.name),
+      h("div", { class: "platform-icon" }, navIcon(o.os)), h("h2", null, o.name),
       h("p", { class: "muted dl-req" }, o.req),
       h("div", { class: "dl-actions" }, ...(buttons.length ? buttons : [h("span", { class: "muted" }, "即将推出")])),
       h("p", { class: "hint" }, o.tip),
@@ -683,7 +815,7 @@ async function viewDownload(view) {
 
 async function viewRules(view) {
   const data = await api("/api/me/override");
-  const ta = h("textarea", { class: "code-dark", spellcheck: "false", value: data.override });
+  const ta = h("textarea", { class: "code-dark", "aria-label": "YAML 覆写规则", spellcheck: "false", value: data.override });
   const hl = h("pre", { class: "code-hl", "aria-hidden": "true" });
   const gutter = h("div", { class: "code-gutter", "aria-hidden": "true" });
   const lineCountEl = h("span");
@@ -701,7 +833,7 @@ async function viewRules(view) {
   ta.addEventListener("scroll", () => { gutter.scrollTop = ta.scrollTop; hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; });
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => { gutter.style.height = ta.offsetHeight + "px"; }).observe(ta);
   ta.addEventListener("keydown", (e) => {
-    if (e.key === "Tab") { e.preventDefault(); ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end"); syncEditor(); }
+    if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end"); syncEditor(); }
     if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); save.click(); }
   });
   const out = h("div");
@@ -730,11 +862,12 @@ async function viewRules(view) {
   const snippets = [
     ["DOMAIN-SUFFIX", "域名及子域名", "  - DOMAIN-SUFFIX,example.com,DIRECT\n"],
     ["DOMAIN-KEYWORD", "包含关键字", "  - DOMAIN-KEYWORD,google,节点选择\n"],
-    ["IP-CIDR", "IP 网段分流", "  - IP-CIDR,1.2.3.0/24,DIRECT,no-resolve\n"],
+    ["IP-CIDR", "IP 网段分流", "  - IP-CIDR,203.0.113.0/24,DIRECT,no-resolve\n"],
     ["RULE-SET", "引用规则集", "  - RULE-SET,名称,节点选择\n"],
     ["PROCESS-NAME", "按程序（电脑端）", "  - PROCESS-NAME,WeChat,DIRECT\n"],
   ];
   const help = h("div", { class: "card help" },
+    h("h2", null, "规则助手"),
     h("h3", null, "可用代理组（点击插入）"),
     h("div", { class: "chips" },
       data.groups.map((g) => h("button", { type: "button", class: "chip", onclick: () => insert(g) }, g)),
@@ -765,7 +898,7 @@ async function viewRules(view) {
     h("div", { class: "editor-layout" },
       h("div", null,
         h("div", { class: "code-shell" },
-          h("div", { class: "code-bar" }, h("b", null, "YAML 覆写编辑器"), lineCountEl),
+          h("div", { class: "code-bar" }, h("b", null, "override.yaml"), lineCountEl),
           h("div", { class: "code-body" }, gutter, h("div", { class: "code-stage" }, hl, ta))),
         out),
       help));
@@ -913,8 +1046,11 @@ async function viewUsers(view) {
       route(); showInvite(x, "邀请码已生成");
     }, "生成");
   }
-  async function grantNodes(u) {
+  async function grantNodes(u, trigger) {
     const g = await api(`/api/users/${u.id}/grants`);
+    if (!trigger.isConnected || trigger.closest(".leaving")) return;
+    trigger.disabled = false;
+    trigger.focus({ preventScroll: true });
     const groups = g.sources.map((src) => {
       const all = h("input", { type: "checkbox", checked: src.whole, disabled: src.admin_only });
       const nodes = src.nodes.map((n) => ({ n, picked: n.granted, box: h("input", { type: "checkbox", checked: n.granted }) }));
@@ -956,7 +1092,8 @@ async function viewUsers(view) {
     const menuItem = (label, fn, danger = false) => h("button", {
       type: "button", class: danger ? "danger" : null,
       onclick: async (e) => {
-        const d = e.currentTarget.closest("details"); if (d) d.removeAttribute("open");
+        const d = e.currentTarget.closest("details");
+        if (d) { d.open = false; $("summary", d).focus(); }
         try { await fn(); } catch (err) { toast(err.message); }
       },
     }, label);
@@ -987,7 +1124,7 @@ async function viewUsers(view) {
       h("div", { class: "act-pop" }, ...primaryGroup, h("div", { class: "act-sep" }), ...riskGroup)));
     const grantBtn = u.is_admin ? null : (() => {
       const b = h("button", { class: "btn sm" + (noGrant ? " accent-outline" : "") }, "分配节点");
-      b.addEventListener("click", busy(b, () => grantNodes(u))); return b;
+      b.addEventListener("click", busy(b, () => grantNodes(u, b))); return b;
     })();
     return h("tr", null,
       h("td", null, h("div", { class: "name" }, u.username, u.is_admin ? h("span", { class: "tag", style: "margin-left:6px" }, "管理员") : null),
@@ -1052,9 +1189,9 @@ async function viewSettings(view) {
   const chk = (key, label) => h("label", { class: "check" }, h("input", { name: key, type: "checkbox", checked: s[key] === "1" }), label);
   const sec = h("select", { name: "smtp_security" }, h("option", { value: "ssl" }, "SSL（端口 465）"), h("option", { value: "starttls" }, "STARTTLS（端口 587）"), h("option", { value: "none" }, "不加密"));
   sec.value = s.smtp_security || "ssl";
-  const defTa = h("textarea", { name: "default_override", class: "code", spellcheck: "false", style: "min-height:240px", value: s.default_override });
-  const adminTa = h("textarea", { name: "admin_default_override", class: "code", spellcheck: "false", style: "min-height:240px", value: s.admin_default_override, placeholder: "留空则管理员和普通用户使用同一套默认规则" });
-  const noticeTa = h("textarea", { name: "client_notice", maxlength: 500, style: "min-height:72px", value: s.client_notice || "", placeholder: "例如：今晚 23:00 维护，约 10 分钟。留空则不显示" });
+  const defTa = h("textarea", { name: "default_override", class: "code", "aria-label": "普通用户的默认分流规则", spellcheck: "false", style: "min-height:240px", value: s.default_override });
+  const adminTa = h("textarea", { name: "admin_default_override", "aria-label": "管理员的默认分流规则", class: "code", spellcheck: "false", style: "min-height:240px", value: s.admin_default_override, placeholder: "留空则管理员和普通用户使用同一套默认规则" });
+  const noticeTa = h("textarea", { name: "client_notice", "aria-label": "客户端公告", maxlength: 500, style: "min-height:72px", value: s.client_notice || "", placeholder: "例如：今晚 23:00 维护，约 10 分钟。留空则不显示" });
   const saveTop = h("button", { class: "btn primary", type: "submit", form: "settings-form" }, "保存设置");
   const testTop = h("button", { class: "btn", type: "button" }, "发送测试邮件");
   const testBot = h("button", { class: "btn", type: "button" }, "发送测试邮件");
@@ -1072,7 +1209,7 @@ async function viewSettings(view) {
       h("div", { class: "row", style: "margin-top:14px;gap:20px" }, chk("notify_recovery", "节点恢复时也发邮件"), chk("hide_offline", "订阅中隐藏已离线的节点"))),
     h("div", { class: "card" }, h("h2", null, "邮件发信"),
       h("div", { class: "grid3" },
-        inp("smtp_host", "SMTP 服务器", { placeholder: "smtp.qq.com" }), inp("smtp_port", "端口", { type: "number" }), h("label", null, "加密方式", sec),
+        inp("smtp_host", "SMTP 服务器", { placeholder: "smtp.example.com" }), inp("smtp_port", "端口", { type: "number" }), h("label", null, "加密方式", sec),
         inp("smtp_user", "SMTP 用户名", { autocomplete: "off" }),
         h("label", null, "SMTP 密码 / 授权码",
           h("input", { name: "smtp_pass", type: "password", autocomplete: "new-password", placeholder: s.has_smtp_pass ? "已设置（留空不改）" : "QQ / 163 填授权码" })),
@@ -1113,7 +1250,7 @@ async function viewEvents(view) {
   const LV = { error: ["s-down", "错误"], warn: ["s-warn", "警告"], info: ["s-unknown", "信息"] };
   const body = h("tbody");
   const seg = h("div", { class: "seg" });
-  const search = h("input", { placeholder: "搜索日志内容…", oninput: (e) => { q = e.target.value.trim().toLowerCase(); draw(); } });
+  const search = h("input", { type: "search", "aria-label": "搜索日志", placeholder: "搜索日志内容", oninput: (e) => { q = e.target.value.trim().toLowerCase(); draw(); } });
   const refresh = h("button", { class: "btn" }, "刷新");
   refresh.addEventListener("click", busy(refresh, async () => { list = await api("/api/events"); draw(); toast("已刷新"); }));
   function drawSeg() {
