@@ -6,19 +6,58 @@
 <meta name="referrer" content="no-referrer">
 <title>Babel Host · 订阅中心</title>
 <link rel="icon" href="/static/favicon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=17">
+<link rel="stylesheet" href="/static/style.css?v=18">
 </head>
 <body>
 <div id="login" class="login hidden">
+  <div class="auth-wrap">
+  <div class="art" aria-hidden="true">
+    <svg viewBox="0 0 520 410">
+      <defs>
+        <linearGradient id="ice" x2=".8" y2="1">
+          <stop stop-color="#fbfeff"/><stop offset=".58" stop-color="#e3f2ff"/><stop offset="1" stop-color="#b3d7fb"/>
+        </linearGradient>
+        <linearGradient id="edge"><stop stop-color="#a8c8ef"/><stop offset=".48" stop-color="#ecf8ff"/><stop offset=".52" stop-color="#779dd2"/><stop offset="1" stop-color="#c4e2ff"/></linearGradient>
+        <linearGradient id="sea" x2=".85" y2=".75">
+          <stop stop-color="#bcfff3"/><stop offset=".48" stop-color="#48e0cb"/><stop offset="1" stop-color="#0ea8a3"/>
+        </linearGradient>
+        <linearGradient id="deep"><stop stop-color="#1258be"/><stop offset=".45" stop-color="#478cfc"/><stop offset="1" stop-color="#76dbfa"/></linearGradient>
+        <path id="slab" d="M-146 -8 -14 -74 Q0 -81 14 -74L146 -8 Q162 0 146 8L14 74 Q0 81 -14 74L-146 8Q-162 0 -146 -8Z"/>
+        <g id="layer">
+          <use href="#slab" y="14" fill="#27466f" opacity=".12"/>
+          <path fill="url(#edge)" d="M-154 0v10q0 4 8 8l132 66q14 7 28 0l132-66q8-4 8-8V0Z"/>
+          <use href="#slab" stroke="#fff" stroke-width="2"/>
+          <use href="#slab" transform="scale(.9)" fill="none" stroke="#fff" opacity=".8"/>
+        </g>
+      </defs>
+      <g transform="translate(260 253)">
+        <g fill="none" stroke="currentColor" opacity=".42">
+          <use href="#slab" transform="scale(1.55)"/><use href="#slab" transform="scale(1.78)" stroke-dasharray="3 6"/>
+          <path d="m-260 -130 520 260m0 -260-520 260M-260-80l420 210m100-210L-160 130"/>
+        </g>
+        <g fill="currentColor"><circle cx="202" cy="-101" r="5"/><circle cx="-202" cy="101" r="5"/><circle cx="-202" cy="-101" r="5"/><circle cx="202" cy="101" r="5"/></g>
+        <use href="#layer" fill="url(#deep)"/>
+        <g stroke="currentColor" stroke-dasharray="4 4" opacity=".7"><path d="M-126 0v-130M126 0v-130M0 63V-67M0-63v-130"/></g>
+        <use href="#layer" y="-65" fill="url(#ice)"/>
+        <use href="#layer" y="-130" fill="url(#ice)"/>
+        <g transform="matrix(1.3 .65 -1.3 .65 0 -173)">
+          <path d="M4 54 60 35v17l-8 8H4z" fill="#112b50"/>
+          <path d="M12 32 52 19v13L12 45z" fill="#315884"/>
+          <path d="M20 12 28 4h16v11L20 23z" fill="url(#sea)" stroke="#07a794"/>
+        </g>
+      </g>
+    </svg>
+  </div>
   <form id="login-form" class="login-card">
     <div class="brand big"><img class="logo" src="/static/favicon.svg?v=2" alt="" width="32" height="32"><span>Babel Host</span></div>
-    <p class="muted auth-sub">登录控制台，查看节点遥测并管理云端分流规则</p>
+    <h1>登录控制台</h1>
     <label>用户名<input name="username" autocomplete="username" required></label>
     <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
     <button class="btn primary lg-btn" type="submit">登录</button>
-    <p id="login-err" class="err"></p>
+    <p id="login-err" class="err" role="alert"></p>
     <p class="muted login-foot"><a href="/">← 返回首页</a><a href="#register">有邀请码？注册账号</a></p>
   </form>
+  </div>
 </div>
 
 <div id="register" class="login hidden">
@@ -39,7 +78,7 @@
     <fieldset class="reg-step" id="reg-step2" disabled>
       <legend><span class="reg-num">2</span>验证邮箱</legend>
       <div class="reg-inline">
-        <input name="email" type="email" autocomplete="email" placeholder="you@example.com" aria-label="邮箱" aria-describedby="reg-mail-msg">
+        <input name="email" type="email" autocomplete="email" placeholder="me@example.com" aria-label="邮箱" aria-describedby="reg-mail-msg">
         <button type="button" class="btn" id="reg-send">发送验证码</button>
       </div>
       <label>邮件里的 6 位验证码<input name="code" class="mono" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></label>
@@ -63,12 +102,13 @@
   <aside class="sidebar" aria-label="控制台导航">
     <div class="side-head">
       <a class="brand" href="/" title="返回首页"><img class="logo" src="/static/favicon.svg?v=2" alt="" width="26" height="26"><span>Babel Host</span></a>
-      <div class="who-mobile"><span id="who-m"></span><button id="logout-m" class="side-out" type="button">退出</button></div>
+      <div class="who-mobile"><button class="theme" type="button"></button><button id="more-top" class="avatar" type="button" aria-label="账号与导航" aria-haspopup="dialog"></button></div>
     </div>
     <nav id="nav" class="nav"></nav>
+    <div class="side-tools"><button class="theme" type="button"></button></div>
     <div class="who">
       <div class="who-meta">
-        <span class="who-avatar" id="who-avatar" aria-hidden="true">U</span>
+        <span class="avatar" id="who-avatar" aria-hidden="true">U</span>
         <div class="who-text">
           <span id="who" class="who-name"></span>
           <span id="who-role" class="who-role"></span>
@@ -78,8 +118,14 @@
     </div>
   </aside>
   <main id="view" class="view"></main>
+  <nav class="dock" aria-label="常用页面"></nav>
+  <dialog class="menu-sheet" aria-label="全部页面">
+    <div class="sheet-head"><b id="who-m"></b><button class="side-out" id="logout-m">退出登录</button></div>
+    <nav id="menu-links" class="nav" aria-label="全部页面"></nav>
+    <form method="dialog"><button class="btn">关闭</button></form>
+  </dialog>
 </div>
 <div id="toast" class="toast" role="status"></div>
-<script src="/static/app.js?v=21"></script>
+<script src="/static/app.js?v=22"></script>
 </body>
 </html>

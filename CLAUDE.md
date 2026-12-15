@@ -24,7 +24,7 @@
 - `app/main.py` 路由与 API（FastAPI）；`app/engine.py` 订阅拉取、测速循环、告警；`app/subgen.py` 订阅生成与覆写合并；`app/links.py` 分享链接解析；`app/db.py` SQLite（含简单迁移）；`app/mailer.py` SMTP；`app/manage.py` 创建管理员。
 - `app/static/` 原生 JS 前端，无构建步骤。`/` 是展示首页（`home.html/css/js`，原生滚动驱动六幕导览），控制台在 `/app`（`index.html` + `app.js`）。改了 `app.js` / `style.css` 要同步把 `index.html` 里的 `?v=N` 加一，改了 `home.css` / `home.js` 同样要把 `home.html` 里的 `?v=N` 加一，避免浏览器缓存。
 - 首页配色、字体、圆角沿用控制台 `style.css` 的 `:root` token，两边改色要一起改。
-- 首页标题、正文和控制台均使用系统无衬线字体。首页首次访问默认浅色，手动切换后记住偏好，控制台跟随系统。
+- 首页标题、正文和控制台均使用系统无衬线字体。首页首次访问默认浅色，手动切换后记住偏好，控制台默认跟随系统。两处手动切换共用 `bh_theme` 偏好。
 - `deploy/` 部署文件；`examples/` 覆写示例；`scripts/` 开发用脚本；`tests/` pytest。
 
 ## 开发与验证
