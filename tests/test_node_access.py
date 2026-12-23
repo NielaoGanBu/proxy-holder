@@ -4,6 +4,7 @@ import os
 import json
 import secrets
 import sqlite3
+import tempfile
 
 import httpx
 import pytest
@@ -155,6 +156,82 @@ def test_control_failure_cancels_live_sessions():
             finally:
                 monitor.cancel()
                 await asyncio.gather(monitor, return_exceptions=True)
+
+    asyncio.run(run())
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Unix sockets require a Unix host")
+def test_lookups_recover_after_control_stalls(monkeypatch):
+    """Timed-out lookups must not use up the connection pool once the control service is back."""
+    monkeypatch.setattr(gateway, "QUERY_TIMEOUT", .3, raising=False)
+    monkeypatch.setenv("SUBHUB_GATEWAY_KEY", secrets.token_hex(32))
+
+    async def run(path):
+        ready = asyncio.Event()
+
+        async def serve(reader, writer):
+            try:
+                while True:
+                    await reader.readuntil(b"\r\n\r\n")
+                    await ready.wait()
+                    writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
+                    await writer.drain()
+            except (asyncio.IncompleteReadError, ConnectionError):
+                pass
+            finally:
+                writer.close()
+
+        monkeypatch.setenv("SUBHUB_CONTROL_SOCKET", path)
+        server = await asyncio.start_unix_server(serve, path)
+        gate = gateway.Gateway(gateway.control_client())
+
+        async def give_up():
+            async with asyncio.timeout(.2):  # a client leaving early cancels its lookup as well
+                await gate.query({})
+
+        try:
+            for _ in range(4):
+                ready.clear()
+                results = await asyncio.gather(*(give_up() for _ in range(160)), return_exceptions=True)
+                assert all(isinstance(r, TimeoutError) for r in results)
+                ready.set()
+                await asyncio.sleep(.5)
+                assert await gate.query({}) == {}
+            assert not gate.lookups
+        finally:
+            await gate.close()
+            server.close()
+
+    # not tmp_path: Unix socket paths are limited to about 100 characters
+    with tempfile.TemporaryDirectory() as work:
+        asyncio.run(run(os.path.join(work, "s")))
+
+
+def test_repeated_failures_replace_the_control_client(monkeypatch):
+    monkeypatch.setattr(gateway, "POLL", 0)
+
+    async def run():
+        async def fail(request):
+            raise httpx.PoolTimeout("stuck")
+
+        async def answer(request):
+            return httpx.Response(200, json={"allow": {}, "routes": {}, "revision": "v1"})
+
+        def client(handler):
+            return httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://localhost")
+
+        stuck = client(fail)
+        gate = gateway.Gateway(stuck, lambda: client(answer))
+        monitor = asyncio.create_task(gate.monitor())
+        try:
+            async with asyncio.timeout(2):
+                while not gate.deadline:
+                    await asyncio.sleep(.01)
+            assert stuck.is_closed and gate.control is not stuck and gate.revision == "v1"
+        finally:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
+            await gate.close()
 
     asyncio.run(run())
 
