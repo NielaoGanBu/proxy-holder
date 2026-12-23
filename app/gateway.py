@@ -16,6 +16,9 @@ import httpx
 
 POLL = 1
 LEASE = 5
+QUERY_TIMEOUT = 2
+MAX_LOOKUPS = 50  # below httpx's 100-connection pool, so a lookup never has to queue inside the pool
+RENEW_AFTER = 3  # consecutive failed syncs before the control client is replaced
 MAX_SESSIONS = 4096
 LOOPBACK = "127.0.0.1"
 
@@ -79,8 +82,12 @@ async def relay(reader, writer):
 
 
 class Gateway:
-    def __init__(self, control):
+    def __init__(self, control, renew=None):
         self.control = control
+        self.renew = renew
+        self.failures = 0
+        self.slots = asyncio.Semaphore(MAX_LOOKUPS)
+        self.lookups = set()
         self.revision = ""
         self.allow = {}
         self.deadline = 0
@@ -88,11 +95,34 @@ class Gateway:
         self.sessions = {}
         self.clients = set()
 
+    async def lookup(self, headers):
+        response = await self.control.post("/policy", headers=headers)
+        response.raise_for_status()
+        return response.json()
+
     async def query(self, headers):
-        async with asyncio.timeout(2):
-            response = await self.control.post("/policy", headers=headers)
-            response.raise_for_status()
-            return response.json()
+        # Cancelling an httpx request while it connects leaks its pool slot for good, and enough leaks
+        # block every later lookup. So the caller stops waiting here, but the request itself is left to
+        # finish under the client's own timeout.
+        async with asyncio.timeout(QUERY_TIMEOUT):
+            await self.slots.acquire()
+            task = asyncio.create_task(self.lookup(headers))
+            self.lookups.add(task)
+            task.add_done_callback(self.finished)
+            return await asyncio.shield(task)
+
+    def finished(self, task):
+        self.lookups.discard(task)
+        self.slots.release()
+        if not task.cancelled():
+            task.exception()  # mark as retrieved: the caller may have given up already
+
+    async def renew_control(self):
+        """Last resort against a wedged connection pool: start over with a new client."""
+        self.failures = 0
+        old, self.control = self.control, self.renew()
+        logging.warning("Control client replaced")
+        await old.aclose()
 
     def revoke(self, allowed):
         for task, (tag, route, core) in list(self.sessions.items()):
@@ -125,6 +155,7 @@ class Gateway:
         while True:
             try:
                 await self.sync()
+                self.failures = 0
             except Exception as exc:
                 logging.error("Policy unavailable (%s)", type(exc).__name__)
                 self.revision = ""
@@ -134,6 +165,9 @@ class Gateway:
                     if not self.core.users:
                         await self.core.stop()
                     self.core = None
+                self.failures += 1
+                if self.renew and self.failures >= RENEW_AFTER:
+                    await self.renew_control()
             await asyncio.sleep(POLL)
 
     async def watchdog(self):
@@ -194,11 +228,13 @@ class Gateway:
                     await core.stop()
 
     async def close(self):
-        for task in self.clients:
+        tasks = [*self.clients, *self.lookups]
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(*self.clients, return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
         if self.core:
             await self.core.stop()
+        await self.control.aclose()
 
 
 def control_client():
@@ -209,7 +245,7 @@ def control_client():
     if uds is not None and not os.path.isabs(uds):
         raise ValueError("Expected an absolute control socket path")
     port = int(os.environ.get("SUBHUB_CONTROL_PORT", "8111"))
-    return httpx.AsyncClient(base_url=f"http://{LOOPBACK}:{port}", trust_env=False,
+    return httpx.AsyncClient(base_url=f"http://{LOOPBACK}:{port}", trust_env=False, timeout=QUERY_TIMEOUT,
                              transport=httpx.AsyncHTTPTransport(uds=uds, trust_env=False),
                              headers={"Authorization": "Bearer " + key})
 
@@ -218,19 +254,18 @@ async def serve():
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain(os.environ["SUBHUB_GATEWAY_CERT"], os.environ["SUBHUB_GATEWAY_PRIVATE_KEY"])
-    async with control_client() as control:
-        gateway = Gateway(control)
-        try:
-            await gateway.sync()
-            server = await asyncio.start_server(gateway.connect, os.environ["SUBHUB_GATEWAY_BIND"],
-                                                int(os.environ["SUBHUB_GATEWAY_PORT"]), ssl=tls,
-                                                ssl_handshake_timeout=6, limit=65536)
-            async with server, asyncio.TaskGroup() as group:
-                group.create_task(gateway.monitor())
-                group.create_task(gateway.watchdog())
-                await server.serve_forever()
-        finally:
-            await gateway.close()
+    gateway = Gateway(control_client(), control_client)
+    try:
+        await gateway.sync()
+        server = await asyncio.start_server(gateway.connect, os.environ["SUBHUB_GATEWAY_BIND"],
+                                            int(os.environ["SUBHUB_GATEWAY_PORT"]), ssl=tls,
+                                            ssl_handshake_timeout=6, limit=65536)
+        async with server, asyncio.TaskGroup() as group:
+            group.create_task(gateway.monitor())
+            group.create_task(gateway.watchdog())
+            await server.serve_forever()
+    finally:
+        await gateway.close()
 
 
 if __name__ == "__main__":
