@@ -27,6 +27,17 @@
 
 可使用 `deploy/gateway-smoke.py` 检查同机运行环境。进入已发布的 `app` 目录，使用网站虚拟环境的 Python 从标准输入执行该脚本。它会在临时目录创建独立数据库、专用测试账号、证书、套接字和本地模拟上游，启动临时网关与内核，验证撤销与重新授权，然后清理。它不修改正式账号，也不能代替对常驻服务的检查。
 
+### 跨境线路的 TCP 设置
+
+用户到网关的线路延迟高、丢包多时，系统默认的 cubic 会大幅降速。在网关主机上启用 BBR，并关闭空闲后重新慢启动：
+
+```sh
+install -m 644 deploy/99-subhub-gateway-tcp.conf /etc/sysctl.d/
+sysctl -p /etc/sysctl.d/99-subhub-gateway-tcp.conf
+```
+
+设置作用于整台主机，重启后保留。新建连接立即使用，已有连接不变，不需要重启服务。它只影响服务器发出的数据，也就是用户的下载方向，上传由用户设备决定。要还原时先删除该文件，再执行 `sysctl -w net.ipv4.tcp_congestion_control=cubic net.ipv4.tcp_slow_start_after_idle=1`。
+
 ## 只接入测试账号
 
 在订阅站使用网站的服务用户、工作目录、虚拟环境和数据库环境变量运行以下命令，用实际网关域名、端口和专用测试账号代替示例值。
